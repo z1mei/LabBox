@@ -1,4 +1,4 @@
-name: LabBox Cross-Platform CI
+name: LabBox CI
 
 on:
   push:
@@ -8,12 +8,8 @@ on:
 
 jobs:
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-
-    runs-on: ${{ matrix.os }}
+    # 后续推出 macOS 版本时，可按需恢复为 matrix: [windows-latest, macos-latest]
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
