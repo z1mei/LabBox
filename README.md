@@ -24,7 +24,7 @@ LabBox 帮你把微信群和桌面里散乱的实验报告、`.zip` 实验包、
 - **桌面运行时**：Electron 35 + Vite (`electron-vite`)
 - **语言与前端**：TypeScript + React 19 + Google Material Design 3 CSS Tokens
 - **本地存储与文件处理**：`sql.js` (WASM SQLite)、`adm-zip` + `iconv-lite`、`chokidar`
-- **质量保障**：Vitest + ESLint + Prettier + GitHub Actions (`windows-latest` & `macos-latest`)
+- **质量保障**：Vitest + ESLint + Prettier + GitHub Actions (`windows-latest`)
 
 ---
 

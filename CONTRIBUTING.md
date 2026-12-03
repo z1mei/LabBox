@@ -41,4 +41,4 @@ npm run test
 npm run build
 ```
 
-确保以上 4 项命令均通过后再发起 Pull Request，GitHub Actions 会自动在 `windows-latest` 与 `macos-latest` 上复验。
+确保以上 4 项命令均通过后再发起 Pull Request，GitHub Actions 会自动在 `windows-latest` 上复验。
