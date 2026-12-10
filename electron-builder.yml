@@ -1,5 +1,9 @@
 appId: com.labbox.app
 productName: LabBox
+compression: maximum
+electronLanguages:
+  - zh-CN
+  - en-US
 directories:
   buildResources: build
   output: release
@@ -9,8 +13,10 @@ files:
   - '!tests/*'
   - '!electron.vite.config.*'
   - '!{.eslintignore,.eslintrc*,eslint.config.*,tsconfig.*,vitest.config.*,README.md,CONTRIBUTING.md,PRD.md}'
+  - '!node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)'
 asarUnpack:
-  - 'node_modules/sql.js/dist/*'
+  - 'node_modules/sql.js/dist/sql-wasm.wasm'
+  - 'node_modules/sql.js/dist/sql-wasm.js'
 win:
   icon: build/icon.ico
   executableName: LabBox
