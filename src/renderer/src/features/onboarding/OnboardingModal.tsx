@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CheckCircle2, FolderOpen, FolderSearch, ShieldCheck, UserCheck } from 'lucide-react';
 import type { AppSettings, WeChatPathCandidate } from '@shared/index';
+import { LabBoxLogo } from '../../design-system/LabBoxLogo';
+import { WeChatPathGuide } from '../sniffer/WeChatPathGuide';
 
 interface OnboardingModalProps {
   settings: AppSettings;
@@ -13,31 +15,10 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
   const [studentName, setStudentName] = useState(settings.studentName);
   const [manualPathInput, setManualPathInput] = useState('');
   const [pathError, setPathError] = useState('');
+  const [multiAccountHint, setMultiAccountHint] = useState('');
   const [candidates, setCandidates] = useState<WeChatPathCandidate[]>([]);
   const [selectedDirs, setSelectedDirs] = useState<string[]>(settings.wechatDirectories);
-  const [loadingDetect, setLoadingDetect] = useState(true);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void window.labbox
-      .detectWeChatPaths()
-      .then((found) => {
-        if (!active) return;
-        setCandidates(found);
-        const existing = found.filter((c) => c.exists && !c.requiresPermissionGrant).map((c) => c.path);
-        if (existing.length > 0 && selectedDirs.length === 0) {
-          setSelectedDirs(existing);
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingDetect(false);
-      });
-    return () => {
-      active = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const handlePickWorkspace = async () => {
     const picked = await window.labbox.pickDirectory('选择 LabBox 作业托管根目录');
@@ -46,6 +27,7 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
 
   const applyResolvedPath = async (rawPath: string) => {
     setPathError('');
+    setMultiAccountHint('');
     try {
       const resolved = await window.labbox.resolveWeChatPath(rawPath);
       if (resolved.length === 0) {
@@ -63,12 +45,21 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
         if (!nextCandidates.some((c) => c.path.toLowerCase() === item.path.toLowerCase())) {
           nextCandidates.push(item);
         }
+      }
+
+      if (resolved.length === 1) {
+        const only = resolved[0];
         if (
-          !item.requiresPermissionGrant &&
-          !nextSelected.some((d) => d.toLowerCase() === item.path.toLowerCase())
+          only.exists &&
+          !only.requiresPermissionGrant &&
+          !nextSelected.some((d) => d.toLowerCase() === only.path.toLowerCase())
         ) {
-          nextSelected.push(item.path);
+          nextSelected.push(only.path);
         }
+      } else {
+        setMultiAccountHint(
+          `检测到该目录下有 ${resolved.length} 个微信账号文件夹，请对照教程确认并仅勾选你当前使用的账号目录。`
+        );
       }
 
       setCandidates(nextCandidates);
@@ -83,7 +74,7 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
     setPathError('');
     try {
       const picked = await window.labbox.pickDirectory(
-        '选择 xwechat_files 根目录，或账号下的 msg\\file / FileStorage\\File'
+        '选择微信账号的 msg/file 或 FileStorage/File 目录'
       );
       if (!picked) return;
       await applyResolvedPath(picked);
@@ -124,7 +115,7 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
     <div className="modal-backdrop">
       <div className="m3-dialog" role="dialog" aria-modal="true" aria-label="欢迎使用 LabBox">
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-          <div className="rail-brand-mark">LB</div>
+          <LabBoxLogo size={44} />
           <div>
             <h2 style={{ margin: 0, fontSize: 20 }}>欢迎使用 LabBox</h2>
           </div>
@@ -175,43 +166,28 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
         <div className="section-card">
           <div style={{ fontWeight: 600, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
             <FolderSearch size={16} />
-            3. 微信文件目录（请确认是否正确）
+            3. 微信文件目录（可选）
           </div>
-          <div
-            style={{
-              padding: '8px 10px',
-              borderRadius: 8,
-              background: '#eef4ff',
-              border: '1px solid #c7dbff',
-              fontSize: 12,
-              marginBottom: 10,
-              lineHeight: 1.55
-            }}
-          >
-            <div>
-              <strong>微信路径查看：</strong>打开微信 → 左下角「≡」设置 → 文件管理 → 查看“文件管理位置”
-            </div>
-            <div>
-              <strong>应选文件夹：</strong><code>xwechat_files</code> 根目录或账号下 <code>msg\file</code>（旧版选 <code>FileStorage\File</code>）
-            </div>
+          <div style={{ marginBottom: 10 }}>
+            <WeChatPathGuide compact />
           </div>
 
-          {loadingDetect ? (
-            <div style={{ fontSize: 13, color: 'var(--md-sys-color-on-surface-variant)' }}>
-              正在探测本地微信文件夹…
-            </div>
-          ) : candidates.length === 0 && selectedDirs.length === 0 ? (
+          {multiAccountHint && (
             <div
               style={{
-                padding: 12,
-                borderRadius: 10,
-                background: 'var(--md-sys-color-surface-container-low)',
-                fontSize: 13
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: '#fff8e6',
+                border: '1px solid #f5d78e',
+                fontSize: 12,
+                marginBottom: 10
               }}
             >
-              未检测到默认目录，可手动选择。
+              {multiAccountHint}
             </div>
-          ) : (
+          )}
+
+          {(candidates.length > 0 || selectedDirs.length > 0) && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {candidates.map((cand) => {
                 const checked = selectedDirs.includes(cand.path);
@@ -291,7 +267,7 @@ export function OnboardingModal({ settings, onComplete }: OnboardingModalProps) 
             <input
               className="m3-input"
               style={{ flex: 1, height: 34, fontSize: 12 }}
-              placeholder="粘贴微信路径（如 E:\...\xwechat_files\wxid_xxx\msg\file）"
+              placeholder="示例：xwechat_files/wxid_xxx/msg/file"
               value={manualPathInput}
               onChange={(e) => setManualPathInput(e.target.value)}
             />

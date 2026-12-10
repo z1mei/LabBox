@@ -10,6 +10,7 @@ import {
   type AppSettings,
   type AssignmentTask,
   type AttachFilesInput,
+  type EditableFileCategory,
   type ImportTaskInput,
   type ManagedFileRecord,
   type StartWorkResult,
@@ -79,7 +80,10 @@ export class TaskApplicationService {
       updatedAt: now
     };
 
-    const files = this.storage.importSourceFiles(settings.workspaceRoot, task, input.filePaths);
+    const files = this.storage.importSourceFiles(settings.workspaceRoot, task, input.filePaths, {
+      studentId: settings.studentId,
+      studentName: settings.studentName
+    });
     this.db.insertTask(task, files);
     return this.getTaskByIdOrThrow(task.id);
   }
@@ -114,16 +118,55 @@ export class TaskApplicationService {
   attachFiles(input: AttachFilesInput): TaskWithFiles {
     const task = this.getTaskByIdOrThrow(input.taskId);
     const settings = this.db.getSettings();
+    const hasPrimary = task.files.some((f) => f.isPrimary);
     const records = this.storage.attachFiles(
       settings.workspaceRoot,
       task,
       input.filePaths,
-      input.role
+      input.role,
+      !hasPrimary
     );
     const nextStatus =
       input.role === 'work' && task.status === 'not_started' ? 'in_progress' : undefined;
     this.db.addTaskFiles(records, nextStatus);
     return this.getTaskByIdOrThrow(task.id);
+  }
+
+  setTaskFileRole(
+    taskId: string,
+    fileId: string,
+    category: EditableFileCategory
+  ): TaskWithFiles {
+    const task = this.getTaskByIdOrThrow(taskId);
+    const file = task.files.find((f) => f.id === fileId);
+    if (!file) {
+      throw new Error('未找到对应文件记录');
+    }
+    this.db.setTaskFileRole(taskId, fileId, category);
+    return this.getTaskByIdOrThrow(taskId);
+  }
+
+  deleteTaskFile(taskId: string, fileId: string, deleteFromDisk = true): TaskWithFiles {
+    const task = this.getTaskByIdOrThrow(taskId);
+    const file = task.files.find((f) => f.id === fileId);
+    if (!file) {
+      return task;
+    }
+    if (deleteFromDisk) {
+      const stillReferencedElsewhere = task.files.some(
+        (other) => other.id !== fileId && other.relativePath === file.relativePath
+      );
+      if (!stillReferencedElsewhere) {
+        const settings = this.db.getSettings();
+        this.storage.deleteManagedFile(
+          settings.workspaceRoot,
+          task.relativeTaskDir,
+          file.relativePath
+        );
+      }
+    }
+    this.db.deleteTaskFile(taskId, fileId);
+    return this.getTaskByIdOrThrow(taskId);
   }
 
   async openManagedFile(taskId: string, fileId: string): Promise<TaskWithFiles> {
@@ -150,43 +193,25 @@ export class TaskApplicationService {
     const task = this.getTaskByIdOrThrow(taskId);
     const settings = this.db.getSettings();
 
-    const existingWork = this.findExistingWorkFile(task);
-    if (existingWork) {
-      const absPath = this.storage.resolveManagedFilePath(
-        settings.workspaceRoot,
-        task.relativeTaskDir,
-        existingWork.relativePath
-      );
-      await this.opener.openWithDefaultApp(absPath);
-      this.db.markFileOpened(existingWork.id);
-      if (task.status === 'not_started') {
-        this.db.updateTask(task.id, { status: 'in_progress' });
-      }
-      return {
-        task: this.getTaskByIdOrThrow(taskId),
-        openedFile: existingWork,
-        createdNewFile: false
-      };
+    const targetFile = this.pickDirectWorkFile(task, preferredTemplateFileId);
+    if (!targetFile) {
+      throw new Error('该作业暂无可打开的文件，或文件已从磁盘缺失');
     }
 
-    const { record, absPath } = this.storage.createWorkFileFromTask(
+    const absPath = this.storage.resolveManagedFilePath(
       settings.workspaceRoot,
-      task,
-      task.files,
-      {
-        studentId: settings.studentId,
-        studentName: settings.studentName,
-        preferredTemplateFileId
-      }
+      task.relativeTaskDir,
+      targetFile.relativePath
     );
-    const nextStatus = task.status === 'not_started' ? 'in_progress' : undefined;
-    this.db.addTaskFiles([record], nextStatus);
     await this.opener.openWithDefaultApp(absPath);
-
+    this.db.markFileOpened(targetFile.id);
+    if (task.status === 'not_started') {
+      this.db.updateTask(task.id, { status: 'in_progress' });
+    }
     return {
       task: this.getTaskByIdOrThrow(taskId),
-      openedFile: record,
-      createdNewFile: true
+      openedFile: targetFile,
+      createdNewFile: false
     };
   }
 
@@ -237,6 +262,17 @@ export class TaskApplicationService {
     this.opener.revealInFileManager(taskDir);
   }
 
+  async openCourseFolder(sampleTaskId: string): Promise<void> {
+    const task = this.getTaskByIdOrThrow(sampleTaskId);
+    const settings = this.db.getSettings();
+    const taskDir = this.storage.resolveTaskDir(settings.workspaceRoot, task.relativeTaskDir);
+    const courseDir = path.dirname(taskDir);
+    if (!fs.existsSync(courseDir)) {
+      fs.mkdirSync(courseDir, { recursive: true });
+    }
+    await this.opener.openWithDefaultApp(courseDir);
+  }
+
   relinkFile(taskId: string, fileId: string, newLocalPath: string): TaskWithFiles {
     const task = this.getTaskByIdOrThrow(taskId);
     const file = task.files.find((f) => f.id === fileId);
@@ -248,14 +284,7 @@ export class TaskApplicationService {
       settings.workspaceRoot,
       task.relativeTaskDir
     );
-    const destDir =
-      file.role === 'work'
-        ? path.join(taskDir, 'work')
-        : file.role === 'material'
-          ? path.join(taskDir, 'source', 'materials')
-          : path.join(taskDir, 'source');
-
-    const copiedAbs = this.storage.copyFileWithoutOverwrite(newLocalPath, destDir);
+    const copiedAbs = this.storage.copyFileWithoutOverwrite(newLocalPath, taskDir);
     const stat = fs.statSync(copiedAbs);
     const fileName = path.basename(copiedAbs);
 
@@ -301,9 +330,25 @@ export class TaskApplicationService {
     return resultTask;
   }
 
-  private findExistingWorkFile(task: TaskWithFiles): ManagedFileRecord | undefined {
-    const workFiles = task.files.filter((f) => f.role === 'work' && !f.missing);
-    return workFiles.find((f) => f.isPrimary) ?? workFiles[0];
+  private pickDirectWorkFile(
+    task: TaskWithFiles,
+    preferredFileId?: string
+  ): ManagedFileRecord | undefined {
+    const activeFiles = task.files.filter((f) => !f.missing);
+    if (preferredFileId) {
+      const exact = activeFiles.find((f) => f.id === preferredFileId);
+      if (exact) return exact;
+    }
+    const primaryFirst = activeFiles.find((f) => f.isPrimary);
+    if (primaryFirst) return primaryFirst;
+    const workFiles = activeFiles.filter((f) => f.role === 'work');
+    if (workFiles.length > 0) {
+      return workFiles[0];
+    }
+    // 兼容早期版本导入的 source/ 记录
+    const sourceDoc = activeFiles.find((f) => f.role === 'source' && f.extension !== '.zip');
+    if (sourceDoc) return sourceDoc;
+    return activeFiles[0];
   }
 
   private ensureUniqueRelativeTaskDir(workspaceRoot: string, baseRelDir: string): string {

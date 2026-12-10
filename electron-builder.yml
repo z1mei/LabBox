@@ -12,6 +12,7 @@ files:
 asarUnpack:
   - 'node_modules/sql.js/dist/*'
 win:
+  icon: build/icon.ico
   executableName: LabBox
   target:
     - target: nsis
@@ -23,6 +24,7 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 mac:
+  icon: build/icon.png
   category: public.app-category.education
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist

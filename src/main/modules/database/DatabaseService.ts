@@ -8,6 +8,7 @@ import {
   DEFAULT_POSITIVE_KEYWORDS,
   type AppSettings,
   type AssignmentTask,
+  type EditableFileCategory,
   type ManagedFileRecord,
   type SnifferEventItem,
   type TaskStatus,
@@ -328,11 +329,11 @@ export class DatabaseService {
 
   private insertFilesInternal(files: ManagedFileRecord[]): void {
     for (const file of files) {
-      if (file.isPrimary && file.role === 'work') {
-        this.db.run('UPDATE task_files SET is_primary = 0 WHERE task_id = ? AND role = ?', [
-          file.taskId,
-          'work'
-        ]);
+      if (file.isPrimary) {
+        this.db.run(
+          "UPDATE task_files SET role = 'material', is_primary = 0 WHERE task_id = ? AND is_primary = 1",
+          [file.taskId]
+        );
       }
       this.db.run(
         `INSERT INTO task_files (
@@ -429,6 +430,34 @@ export class DatabaseService {
         fileId
       ]
     );
+    this.persist();
+  }
+
+  setTaskFileRole(taskId: string, fileId: string, category: EditableFileCategory): void {
+    const now = new Date().toISOString();
+    if (category === 'primary_work') {
+      this.db.run(
+        "UPDATE task_files SET role = 'material', is_primary = 0 WHERE task_id = ? AND id != ? AND is_primary = 1",
+        [taskId, fileId]
+      );
+      this.db.run(
+        "UPDATE task_files SET role = 'work', is_primary = 1 WHERE id = ? AND task_id = ?",
+        [fileId, taskId]
+      );
+    } else {
+      this.db.run(
+        "UPDATE task_files SET role = 'material', is_primary = 0 WHERE id = ? AND task_id = ?",
+        [fileId, taskId]
+      );
+    }
+    this.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', [now, taskId]);
+    this.persist();
+  }
+
+  deleteTaskFile(taskId: string, fileId: string): void {
+    const now = new Date().toISOString();
+    this.db.run('DELETE FROM task_files WHERE id = ? AND task_id = ?', [fileId, taskId]);
+    this.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', [now, taskId]);
     this.persist();
   }
 

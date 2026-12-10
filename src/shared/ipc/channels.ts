@@ -2,6 +2,7 @@ import type {
   AcceptSnifferInput,
   AppSettings,
   AttachFilesInput,
+  EditableFileCategory,
   ImportTaskInput,
   PlatformInfo,
   SnifferEventItem,
@@ -24,7 +25,10 @@ export const IPC_CHANNELS = {
   FILES_START_WORK: 'labbox:files:start-work',
   FILES_COPY_MATERIAL_TO_WORK: 'labbox:files:copy-material-to-work',
   FILES_REVEAL: 'labbox:files:reveal',
+  FILES_OPEN_COURSE_FOLDER: 'labbox:files:open-course-folder',
   FILES_RELINK: 'labbox:files:relink',
+  FILES_SET_ROLE: 'labbox:files:set-role',
+  FILES_DELETE: 'labbox:files:delete',
 
   SNIFFER_DETECT_PATHS: 'labbox:sniffer:detect-paths',
   SNIFFER_RESOLVE_PATH: 'labbox:sniffer:resolve-path',
@@ -39,6 +43,7 @@ export const IPC_CHANNELS = {
   SETTINGS_UPDATE: 'labbox:settings:update',
   DIALOG_PICK_DIRECTORY: 'labbox:dialog:pick-directory',
   DIALOG_PICK_FILES: 'labbox:dialog:pick-files',
+  CLIPBOARD_READ_FILES: 'labbox:clipboard:read-files',
 
   UI_NAVIGATE_TASK: 'labbox:ui:navigate-task'
 } as const;
@@ -59,7 +64,18 @@ export interface LabBoxApi {
   ) => Promise<StartWorkResult>;
   copyMaterialToWork: (taskId: string, materialFileId: string) => Promise<StartWorkResult>;
   revealInExplorer: (taskId: string, fileId?: string) => Promise<void>;
+  openCourseFolder: (sampleTaskId: string) => Promise<void>;
   relinkFile: (taskId: string, fileId: string, newLocalPath: string) => Promise<TaskWithFiles>;
+  setTaskFileRole: (
+    taskId: string,
+    fileId: string,
+    category: EditableFileCategory
+  ) => Promise<TaskWithFiles>;
+  deleteTaskFile: (
+    taskId: string,
+    fileId: string,
+    deleteFromDisk?: boolean
+  ) => Promise<TaskWithFiles>;
 
   detectWeChatPaths: () => Promise<WeChatPathCandidate[]>;
   resolveWeChatPath: (pickedPath: string) => Promise<WeChatPathCandidate[]>;
@@ -74,6 +90,7 @@ export interface LabBoxApi {
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>;
   pickDirectory: (title?: string) => Promise<string | null>;
   pickFiles: (title?: string) => Promise<string[]>;
+  readClipboardFiles: () => Promise<string[]>;
 
   onNavigateTask: (callback: (taskId: string) => void) => () => void;
   getPathForFile: (file: File) => string;

@@ -53,6 +53,25 @@ describe('PlatformAdapter (win32 & darwin foundation)', () => {
     const resolvedFromAccount = win.resolveWeChatInputPath(`"${path.join(xwechatRoot, 'wxid_demo123')}"`);
     expect(resolvedFromAccount).toHaveLength(1);
     expect(resolvedFromAccount[0].path).toBe(path.normalize(msgFileDir));
+
+    const resolvedFromMonth = win.resolveWeChatInputPath(path.join(msgFileDir, '2026-12'));
+    expect(resolvedFromMonth).toHaveLength(1);
+    expect(resolvedFromMonth[0].path).toBe(path.normalize(msgFileDir));
+  });
+
+  it('lists separate account directories when multiple WeChat accounts exist under xwechat_files', () => {
+    const root = makeTempDir('labbox-multi-wx-');
+    const xwechatRoot = path.join(root, 'xwechat_files');
+    const msgA = path.join(xwechatRoot, 'wxid_accountA', 'msg', 'file');
+    const msgB = path.join(xwechatRoot, 'wxid_accountB', 'msg', 'file');
+    fs.mkdirSync(msgA, { recursive: true });
+    fs.mkdirSync(msgB, { recursive: true });
+
+    const win = createPlatformAdapter('win32');
+    const resolved = win.resolveWeChatInputPath(xwechatRoot);
+    expect(resolved.map((c) => c.path).sort()).toEqual(
+      [path.normalize(msgA), path.normalize(msgB)].sort()
+    );
   });
 });
 

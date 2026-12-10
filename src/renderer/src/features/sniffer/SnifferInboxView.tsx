@@ -8,6 +8,7 @@ import type {
 } from '@shared/index';
 import { DeadlinePicker } from '../../design-system/DeadlinePicker';
 import { defaultDeadlineIso, formatDateTime, formatFileSize } from '../../utils/formatters';
+import { WeChatPathGuide } from './WeChatPathGuide';
 
 interface SnifferInboxViewProps {
   events: SnifferEventItem[];
@@ -74,18 +75,9 @@ export function SnifferInboxView({
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: 16
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>微信嗅探</h1>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+      <div className="page-header">
+        <h1 className="page-title">微信嗅探</h1>
+        <div className="page-header-actions">
           <button
             type="button"
             className="m3-btn m3-btn-outlined"
@@ -114,24 +106,36 @@ export function SnifferInboxView({
             background: '#fff8e6',
             borderColor: '#f5d78e',
             display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
+            flexDirection: 'column',
             gap: 12
           }}
         >
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 14 }}>尚未设置微信监听目录</div>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 12
+            }}
+          >
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 15 }}>尚未设置微信监听目录</div>
+              <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)', marginTop: 2 }}>
+                为避免多账号混乱，请按下方教程手动添加你当前使用账号的文件目录
+              </div>
+            </div>
+            <button type="button" className="m3-btn m3-btn-filled" onClick={onGoToSettings}>
+              前往设置
+            </button>
           </div>
-          <button type="button" className="m3-btn m3-btn-filled" onClick={onGoToSettings}>
-            前往设置
-          </button>
+          <WeChatPathGuide />
         </div>
       )}
 
       {events.length === 0 ? (
         <div className="empty-state">
-          <Inbox size={38} color="#0B57D0" style={{ marginBottom: 8 }} />
-          <h3 style={{ margin: 0 }}>暂无待处理文件</h3>
+          <Inbox size={38} className="empty-state-icon" />
+          <h3 className="empty-state-title">暂无待处理文件</h3>
         </div>
       ) : (
         events.map((item) => {
@@ -141,7 +145,7 @@ export function SnifferInboxView({
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 700, fontSize: 15 }}>{item.fileName}</span>
+                    <span style={{ fontWeight: 600, fontSize: 15 }}>{item.fileName}</span>
                     <span className="course-pill">{item.extension || '未知'}</span>
                     <span style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
                       {formatFileSize(item.sizeBytes)} · 发现于 {formatDateTime(item.detectedAt)}

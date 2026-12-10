@@ -1,22 +1,22 @@
 import { useMemo } from 'react';
-import { BookOpen, FolderOpen, Play } from 'lucide-react';
+import { BookOpen, FolderOpen, Pencil, Play } from 'lucide-react';
 import { getUrgencyBucket, type TaskWithFiles } from '@shared/index';
 import { formatDateTime, getStatusLabel } from '../../utils/formatters';
 
 interface CoursesDirectoryViewProps {
   tasks: TaskWithFiles[];
   currentSemester: string;
-  onSelectTask: (taskId: string) => void;
+  onEditTask: (taskId: string) => void;
   onStartWork: (taskId: string) => void;
-  onRevealFolder: (taskId: string) => void;
+  onOpenCourseFolder: (sampleTaskId: string) => void;
 }
 
 export function CoursesDirectoryView({
   tasks,
   currentSemester,
-  onSelectTask,
+  onEditTask,
   onStartWork,
-  onRevealFolder
+  onOpenCourseFolder
 }: CoursesDirectoryViewProps) {
   const scoped = useMemo(
     () =>
@@ -36,21 +36,20 @@ export function CoursesDirectoryView({
 
   return (
     <div>
-      <div style={{ marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>课程目录</h1>
+      <div className="page-header">
+        <h1 className="page-title">课程树</h1>
       </div>
 
       {coursesMap.length === 0 ? (
         <div className="empty-state">
-          <BookOpen size={36} color="#0B57D0" style={{ marginBottom: 8 }} />
-          <h3 style={{ margin: 0 }}>当前学期暂无课程作业</h3>
+          <BookOpen size={38} className="empty-state-icon" />
+          <h3 className="empty-state-title">当前学期暂无课程作业</h3>
         </div>
       ) : (
         coursesMap.map(([courseName, list]) => {
           const doneCount = list.filter(
             (t) => t.status === 'completed' || t.status === 'archived'
           ).length;
-          const pct = Math.round((doneCount / list.length) * 100);
 
           return (
             <div key={courseName} className="section-card">
@@ -77,29 +76,22 @@ export function CoursesDirectoryView({
                     <BookOpen size={17} />
                   </div>
                   <div>
-                    <h3 style={{ margin: 0, fontSize: 16 }}>{courseName}</h3>
+                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, lineHeight: 1.35 }}>
+                      {courseName}
+                    </h3>
                     <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                      共 {list.length} 项任务 · 已完成 {doneCount} 项（{pct}%）
+                      共 {list.length} 项任务 · 已完成 {doneCount} 项
                     </div>
                   </div>
                 </div>
-                <div
-                  style={{
-                    width: 120,
-                    height: 8,
-                    borderRadius: 99,
-                    background: 'var(--md-sys-color-surface-container-high)',
-                    overflow: 'hidden'
-                  }}
+                <button
+                  type="button"
+                  className="m3-btn m3-btn-outlined m3-btn-sm"
+                  onClick={() => onOpenCourseFolder(list[0].id)}
                 >
-                  <div
-                    style={{
-                      width: `${pct}%`,
-                      height: '100%',
-                      background: 'var(--md-sys-color-primary)'
-                    }}
-                  />
-                </div>
+                  <FolderOpen size={14} />
+                  打开文件夹
+                </button>
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -109,7 +101,6 @@ export function CoursesDirectoryView({
                   return (
                   <div
                     key={task.id}
-                    onClick={() => onSelectTask(task.id)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -118,8 +109,7 @@ export function CoursesDirectoryView({
                       padding: '10px 14px',
                       borderRadius: 12,
                       background: 'var(--md-sys-color-surface)',
-                      border: '1px solid var(--md-sys-color-outline-variant)',
-                      cursor: 'pointer'
+                      border: '1px solid var(--md-sys-color-outline-variant)'
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
@@ -139,25 +129,22 @@ export function CoursesDirectoryView({
                         {formatDateTime(task.deadline)} · {task.files.length} 个托管文件
                       </div>
                     </div>
-                    <div
-                      style={{ display: 'flex', gap: 6, flexShrink: 0 }}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <button
-                        type="button"
-                        className="m3-btn m3-btn-outlined m3-btn-sm"
-                        onClick={() => onRevealFolder(task.id)}
-                      >
-                        <FolderOpen size={13} />
-                        文件夹
-                      </button>
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="m3-btn m3-btn-tonal m3-btn-sm"
+                        onClick={() => onEditTask(task.id)}
+                      >
+                        <Pencil size={13} />
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn-filled m3-btn-sm"
                         onClick={() => onStartWork(task.id)}
                       >
                         <Play size={13} />
-                        打开作答
+                        打开写作业
                       </button>
                     </div>
                   </div>
