@@ -10,6 +10,7 @@ import {
 import type {
   AcceptSnifferInput,
   AppSettings,
+  EditableFileCategory,
   ImportTaskInput,
   PlatformInfo,
   SnifferEventItem,
@@ -17,11 +18,12 @@ import type {
   TaskWithFiles
 } from '@shared/index';
 import { CoursesDirectoryView } from '../features/courses/CoursesDirectoryView';
+import { LabBoxLogo } from '../design-system/LabBoxLogo';
 import { ImportModal } from '../features/importer/ImportModal';
 import { OnboardingModal } from '../features/onboarding/OnboardingModal';
 import { SettingsView } from '../features/settings/SettingsView';
 import { SnifferInboxView } from '../features/sniffer/SnifferInboxView';
-import { TaskDetailSheet } from '../features/tasks/TaskDetailSheet';
+import { TaskEditModal } from '../features/tasks/TaskEditModal';
 import { TasksTimelineView } from '../features/tasks/TasksTimelineView';
 
 type ActiveTab = 'tasks' | 'courses' | 'sniffer' | 'settings';
@@ -33,7 +35,7 @@ export function App() {
   const [snifferEvents, setSnifferEvents] = useState<SnifferEventItem[]>([]);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tasks');
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [semesterFilter, setSemesterFilter] = useState<string>('');
 
@@ -76,9 +78,8 @@ export function App() {
       showToast(`微信嗅探发现疑似作业：${event.fileName}`);
     });
 
-    const unsubNav = window.labbox.onNavigateTask((taskId) => {
+    const unsubNav = window.labbox.onNavigateTask((_taskId) => {
       setActiveTab('tasks');
-      setSelectedTaskId(taskId);
     });
 
     return () => {
@@ -87,10 +88,18 @@ export function App() {
     };
   }, [reloadAll, showToast]);
 
-  const selectedTask = useMemo(
-    () => tasks.find((t) => t.id === selectedTaskId) ?? null,
-    [tasks, selectedTaskId]
+  const editingTask = useMemo(
+    () => tasks.find((t) => t.id === editingTaskId) ?? null,
+    [tasks, editingTaskId]
   );
+
+  const courseOptions = useMemo(() => {
+    const merged = new Set(settings?.courses ?? []);
+    for (const t of tasks) {
+      if (t.courseName) merged.add(t.courseName);
+    }
+    return Array.from(merged).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }, [settings?.courses, tasks]);
 
   const refreshTasksAndSettings = async () => {
     const [nextTasks, nextSettings] = await Promise.all([
@@ -104,7 +113,6 @@ export function App() {
   const handleImportSubmit = async (input: ImportTaskInput) => {
     const created = await window.labbox.importTask(input);
     await refreshTasksAndSettings();
-    setSelectedTaskId(created.id);
     setActiveTab('tasks');
     showToast(`已归档「${created.courseName} · ${created.experimentLabel}」`);
   };
@@ -122,23 +130,9 @@ export function App() {
     try {
       const res = await window.labbox.startOrContinueWork(taskId, templateFileId);
       setTasks((prev) => prev.map((t) => (t.id === res.task.id ? res.task : t)));
-      showToast(
-        res.createdNewFile
-          ? `已在 work/ 生成作答副本：${res.openedFile.originalName}`
-          : `已打开作答文件：${res.openedFile.originalName}`
-      );
+      showToast(`已打开：${res.openedFile.originalName}`);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : '启动作答失败');
-    }
-  };
-
-  const handleCopyMaterialToWork = async (taskId: string, materialFileId: string) => {
-    try {
-      const res = await window.labbox.copyMaterialToWork(taskId, materialFileId);
-      setTasks((prev) => prev.map((t) => (t.id === res.task.id ? res.task : t)));
-      showToast(`已复制资料至 work/ 并打开：${res.openedFile.originalName}`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : '操作失败');
+      showToast(err instanceof Error ? err.message : '打开文件失败');
     }
   };
 
@@ -153,22 +147,19 @@ export function App() {
     },
     silent = false
   ) => {
-    const updated = await window.labbox.updateTask(patch);
+    await window.labbox.updateTask(patch);
     await refreshTasksAndSettings();
-    setSelectedTaskId(updated.id);
     if (!silent) {
       showToast('已更新作业信息');
     }
   };
 
   const handleAttachFiles = async (taskId: string, role: 'material' | 'work') => {
-    const picked = await window.labbox.pickFiles(
-      role === 'work' ? '选择做好的作业或草稿文件' : '选择补充配套实验资料'
-    );
+    const picked = await window.labbox.pickFiles('选择要添加的作业文件');
     if (picked.length === 0) return;
     const updated = await window.labbox.attachFiles({ taskId, filePaths: picked, role });
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
-    showToast(`已添加 ${picked.length} 个文件至 ${role === 'work' ? 'work/' : 'source/materials/'}`);
+    showToast(`已添加 ${picked.length} 个文件到作业目录`);
   };
 
   const handleRelinkFile = async (taskId: string, fileId: string) => {
@@ -179,9 +170,25 @@ export function App() {
     showToast('已恢复文件关联');
   };
 
+  const handleSetFileRole = async (
+    taskId: string,
+    fileId: string,
+    category: EditableFileCategory
+  ) => {
+    const updated = await window.labbox.setTaskFileRole(taskId, fileId, category);
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    showToast(category === 'primary_work' ? '已设为主作业文档' : '已设为配套材料');
+  };
+
+  const handleDeleteTaskFile = async (taskId: string, fileId: string, deleteFromDisk: boolean) => {
+    const updated = await window.labbox.deleteTaskFile(taskId, fileId, deleteFromDisk);
+    setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    showToast('已删除文件');
+  };
+
   const handleDeleteTask = async (taskId: string, deleteFiles: boolean) => {
     await window.labbox.deleteTask(taskId, deleteFiles);
-    setSelectedTaskId(null);
+    setEditingTaskId((curr) => (curr === taskId ? null : curr));
     await refreshTasksAndSettings();
     showToast('已删除该作业记录');
   };
@@ -196,13 +203,12 @@ export function App() {
   };
 
   const handleAcceptSniffer = async (input: AcceptSnifferInput) => {
-    const createdOrUpdated = await window.labbox.acceptSnifferEvent(input);
+    await window.labbox.acceptSnifferEvent(input);
     const [pending] = await Promise.all([
       window.labbox.listPendingSnifferEvents(),
       refreshTasksAndSettings()
     ]);
     setSnifferEvents(pending);
-    setSelectedTaskId(createdOrUpdated.id);
     showToast('已收录到 LabBox 托管目录');
   };
 
@@ -240,6 +246,36 @@ export function App() {
     }
   };
 
+  // Global Ctrl+V / Cmd+V file paste handler (when no modal/input is focused)
+  useEffect(() => {
+    if (importOpen || editingTaskId || !settings?.onboardingCompleted) return;
+    const handleGlobalPaste = async (e: ClipboardEvent) => {
+      const target = e.target;
+      const isTextField =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
+      const eventPaths = Array.from(e.clipboardData?.files ?? [])
+        .map((f) => window.labbox.getPathForFile(f))
+        .filter(Boolean);
+      if (isTextField && eventPaths.length === 0) return;
+
+      const clipboardPaths = await window.labbox.readClipboardFiles();
+      const resolved = clipboardPaths.length >= eventPaths.length ? clipboardPaths : eventPaths;
+      if (resolved.length > 0) {
+        e.preventDefault();
+        setDroppedPaths(resolved);
+        setImportOpen(true);
+        showToast(`已从剪贴板导入 ${resolved.length} 个文件`);
+      }
+    };
+    const listener = (e: ClipboardEvent) => {
+      void handleGlobalPaste(e);
+    };
+    window.addEventListener('paste', listener);
+    return () => window.removeEventListener('paste', listener);
+  }, [importOpen, editingTaskId, settings?.onboardingCompleted, showToast]);
+
   const isDarwin = platformInfo?.os === 'darwin';
 
   if (!settings) {
@@ -266,7 +302,7 @@ export function App() {
       {/* M3 Navigation Rail */}
       <nav className={`m3-rail ${isDarwin ? 'is-darwin' : ''}`} aria-label="主导航">
         <div className="rail-brand">
-          <div className="rail-brand-mark">LB</div>
+          <LabBoxLogo size={40} />
           <span className="rail-brand-text">LabBox</span>
         </div>
 
@@ -363,68 +399,53 @@ export function App() {
 
         <div className="workspace-body">
           <main className="main-scroll-pane">
-            {activeTab === 'tasks' && (
-              <TasksTimelineView
-                tasks={tasks}
-                searchQuery={searchQuery}
-                currentSemester={semesterFilter}
-                selectedTaskId={selectedTaskId}
-                onSelectTask={setSelectedTaskId}
-                onOpenFile={handleOpenFile}
-                onStartWork={handleStartWork}
-                onToggleComplete={(taskId, next) => void handleUpdateTask({ id: taskId, status: next })}
-                onRevealFolder={(taskId) => void window.labbox.revealInExplorer(taskId)}
-              />
-            )}
+            <div className="workspace-center">
+              {activeTab === 'tasks' && (
+                <TasksTimelineView
+                  tasks={tasks}
+                  searchQuery={searchQuery}
+                  currentSemester={semesterFilter}
+                  onEditTask={(taskId) => setEditingTaskId(taskId)}
+                  onOpenFile={handleOpenFile}
+                  onStartWork={handleStartWork}
+                  onToggleComplete={(taskId, next) => void handleUpdateTask({ id: taskId, status: next })}
+                />
+              )}
 
-            {activeTab === 'courses' && (
-              <CoursesDirectoryView
-                tasks={tasks}
-                currentSemester={semesterFilter}
-                onSelectTask={(id) => {
-                  setSelectedTaskId(id);
-                }}
-                onStartWork={handleStartWork}
-                onRevealFolder={(taskId) => void window.labbox.revealInExplorer(taskId)}
-              />
-            )}
+              {activeTab === 'courses' && (
+                <CoursesDirectoryView
+                  tasks={tasks}
+                  currentSemester={semesterFilter}
+                  onEditTask={(taskId) => setEditingTaskId(taskId)}
+                  onStartWork={handleStartWork}
+                  onOpenCourseFolder={(sampleTaskId) =>
+                    void window.labbox.openCourseFolder(sampleTaskId)
+                  }
+                />
+              )}
 
-            {activeTab === 'sniffer' && (
-              <SnifferInboxView
-                events={snifferEvents}
-                tasks={tasks}
-                settings={settings}
-                onScanNow={handleScanNow}
-                onAccept={handleAcceptSniffer}
-                onIgnore={handleIgnoreSniffer}
-                onIgnoreAll={handleIgnoreAllSniffer}
-                onGoToSettings={() => setActiveTab('settings')}
-              />
-            )}
+              {activeTab === 'sniffer' && (
+                <SnifferInboxView
+                  events={snifferEvents}
+                  tasks={tasks}
+                  settings={settings}
+                  onScanNow={handleScanNow}
+                  onAccept={handleAcceptSniffer}
+                  onIgnore={handleIgnoreSniffer}
+                  onIgnoreAll={handleIgnoreAllSniffer}
+                  onGoToSettings={() => setActiveTab('settings')}
+                />
+              )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                settings={settings}
-                platformInfo={platformInfo}
-                onUpdateSettings={handleUpdateSettings}
-              />
-            )}
+              {activeTab === 'settings' && (
+                <SettingsView
+                  settings={settings}
+                  platformInfo={platformInfo}
+                  onUpdateSettings={handleUpdateSettings}
+                />
+              )}
+            </div>
           </main>
-
-          {selectedTask && activeTab !== 'settings' && (
-            <TaskDetailSheet
-              task={selectedTask}
-              onClose={() => setSelectedTaskId(null)}
-              onUpdateTask={handleUpdateTask}
-              onOpenFile={handleOpenFile}
-              onStartWork={handleStartWork}
-              onCopyMaterialToWork={handleCopyMaterialToWork}
-              onAttachFiles={handleAttachFiles}
-              onReveal={(taskId, fileId) => window.labbox.revealInExplorer(taskId, fileId)}
-              onRelinkFile={handleRelinkFile}
-              onDeleteTask={handleDeleteTask}
-            />
-          )}
         </div>
       </div>
 
@@ -456,6 +477,22 @@ export function App() {
         settings={settings}
         onClose={() => setImportOpen(false)}
         onSubmit={handleImportSubmit}
+      />
+
+      {/* Task Edit Modal */}
+      <TaskEditModal
+        task={editingTask}
+        availableCourses={courseOptions}
+        showCompletionOption={activeTab === 'courses'}
+        onClose={() => setEditingTaskId(null)}
+        onUpdateTask={handleUpdateTask}
+        onOpenFile={handleOpenFile}
+        onAttachFiles={handleAttachFiles}
+        onSetFileRole={handleSetFileRole}
+        onDeleteFile={handleDeleteTaskFile}
+        onReveal={(taskId, fileId) => window.labbox.revealInExplorer(taskId, fileId)}
+        onRelinkFile={handleRelinkFile}
+        onDeleteTask={handleDeleteTask}
       />
 
       {/* M3 Snackbar */}

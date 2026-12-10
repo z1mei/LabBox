@@ -1,21 +1,27 @@
-# LabBox
+<p align="center">
+  <img src="build/icon.png" alt="LabBox Logo" width="120" height="120" />
+</p>
 
-> 面向大学生的开源跨平台本地作业管家与一键打开器（Windows 优先，架构原生兼容 macOS）
+<h1 align="center">LabBox</h1>
 
-LabBox 帮你把微信群和桌面里散乱的实验报告、`.zip` 实验包、`.pptx` 课件与 `.asm` / `.c` 等实验资料统一纳管，按「学期 / 课程 / 实验」自动建档，**源文件与作答文件严格双保存**，以 Deadline 时间轴排序并一键唤起本地软件继续作答。
+<p align="center">
+  面向大学生的开源跨平台本地作业管家与一键打开器（Windows 优先，架构原生兼容 macOS）
+</p>
+
+LabBox 帮你把微信群和桌面里散乱的实验报告、`.zip` 实验包、`.pptx` 课件与 `.asm` / `.c` 等实验资料统一纳管，按「学期 / 课程 / 实验」自动建档，直接原地编辑导入文件，以 Deadline 时间轴排序并一键唤起本地软件继续作答。
 
 开源仓库地址：[https://github.com/z1mei/LabBox](https://github.com/z1mei/LabBox)
 
 ---
 
-## 核心特性（V1.0）
+## 核心特性（v1.1）
 
-- **双轨文件托管 & 自动建档**：按 `<学期>/<课程>/<实验>` 自动创建目录，`source/` 只读留存源报告与配套资料，`work/` 保存作答副本与终稿，桌面彻底清爽。
-- **原件直接作答 & 学号姓名自动命名**：点击「开始做作业」直接复制导入的作业文件到 `work/` 并用本机默认程序打开（不额外生成空文档）；可选配置学号与姓名，作答文件自动重命名为 `学号+姓名+实验几`。
-- **`.zip` 导入自动解压与多资料收录**：保留原始压缩包并自动安全解压（兼容 Windows GBK/CP936 与 UTF-8 中文文件名，防 Zip Slip），索引内部 `.docx` / `.pdf` / `.pptx` / `.asm` / `.c` 等全部实验资料。
-- **微信目录定位引导 + 纯规则嗅探**：支持新版微信 4.0（`xwechat_files\...\msg\file`）与旧版（`WeChat Files\...\FileStorage\File`），自动探测或由用户粘贴/选择定位；按文件名关键词与课程名纯规则匹配（无 AI），支持多文件并发捕获与「忽略全部」。
-- **时间轴与过期归档联动**：首页时间轴直接按 Deadline 从近到远排序，过期及已完成作业自动沉淀至「课程树」查看；内置 Google 风格 `DeadlinePicker`（默认中午 12:00）与临期桌面通知。
-- **跨平台模块化底座**：基于 `IPlatformAdapter` 隔离 Windows (`win32`) 与 macOS (`darwin`) 系统差异，数据库采用 POSIX 相对路径。
+- **三种快捷导入方式（选文件 / 拖拽 / 复制粘贴）**：支持点击选择、拖入窗口，或在电脑资源管理器 / 微信 / 访达中复制单个或多个文件后直接按 `Ctrl+V` / `Cmd+V`（以及弹窗内点击「粘贴文件」）一键导入。
+- **自动建档与原地直接编辑**：按 `<学期>/<课程>/<实验>` 自动创建目录并安全解压 `.zip`（兼容 Windows GBK/CP936 与 UTF-8 中文文件名，防 Zip Slip），不再冗余留存双份源文件，直接在导入文件中写作业；可选配置学号与姓名，主作业文档自动命名为 `学号+姓名+实验几`。
+- **卡片独立编辑弹窗与文件角色管理**：取消挤占主区的右侧详情分栏，支持课程选择或新建、Deadline（默认中午 12:00）与备注即时自动保存；支持单个文件删除，以及切换「主作业文档 / 材料」用途。
+- **微信多账号路径教程引导 + 纯规则嗅探**：取消多账号下易混淆的自动探测路径，内置定位教程引导用户添加当前登录账号目录（粘贴带 `YYYY-MM` 月份路径会自动回退到上级 `msg/file` 或 `FileStorage/File`）；按文件名关键词与课程名纯规则匹配（无 AI），支持多文件并发捕获与「忽略全部」。
+- **精简时间轴与课程树归档联动**：首页时间轴全宽展示卡片并仅保留未过期进行中作业（按 Deadline 升序排列）；已逾期与已完成作业自动沉淀至「课程树」，可在课程树编辑弹窗内勾选「已完成」并从课程标题旁一键打开整个课程文件夹。
+- **跨平台模块化底座与专属桌面图标**：基于 `IPlatformAdapter` 隔离 Windows (`win32`) 与 macOS (`darwin`) 系统差异，配套完整的 Windows `.ico`（多分辨率）与 macOS `.png` 应用图标及托盘集成。
 
 ---
 
@@ -24,7 +30,7 @@ LabBox 帮你把微信群和桌面里散乱的实验报告、`.zip` 实验包、
 - **桌面运行时**：Electron 35 + Vite (`electron-vite`)
 - **语言与前端**：TypeScript + React 19 + Google Material Design 3 CSS Tokens
 - **本地存储与文件处理**：`sql.js` (WASM SQLite)、`adm-zip` + `iconv-lite`、`chokidar`
-- **质量保障**：Vitest + ESLint + Prettier + GitHub Actions (`windows-latest` & `macos-latest`)
+- **质量保障**：Vitest + ESLint + Prettier + GitHub Actions (`windows-latest`)
 
 ---
 
@@ -49,7 +55,7 @@ LabBox 帮你把微信群和桌面里散乱的实验报告、`.zip` 实验包、
 - **外部软件依赖**：一键打开作业调用操作系统默认关联程序，本机需已安装对应的阅读或编辑软件（如 Microsoft Word / WPS / 浏览器或 PDF 阅读器 / 代码编辑器）。
 - **微信嗅探前提**：
   - 需本机已安装并登录电脑端微信（或手动指定一个本地文件夹用于测试/导入）；
-  - 可在微信「左下角 ≡ 设置 → 文件管理」查看保存路径，在 LabBox 中选择 `xwechat_files`（或具体账号目录下的 `msg\file` / `FileStorage\File`）；
+  - 多账号电脑可按应用内教程操作：在当前登录微信中右键任意已下载文件 →「在文件夹中显示」复制路径粘贴，或进入「设置 → 文件管理 → 打开文件夹」定位到该账号的 `msg/file`（旧版 `FileStorage/File`）；
   - macOS 下如遇微信容器目录权限受限，需通过系统目录选择器手动授权一次。
 
 ---
@@ -66,7 +72,7 @@ src/
 │   ├── platform/           # OS 适配层（win32 / darwin）
 │   ├── modules/
 │   │   ├── database/       # sql.js 持久化与 Schema
-│   │   ├── storage/        # 双轨建档、GBK/UTF8 Zip 自动解压、学号姓名作答副本
+│   │   ├── storage/        # 自动建档、GBK/UTF8 Zip 自动解压、直接编辑管理
 │   │   ├── sniffer/        # 微信目录按月分目录监听与防抖规则引擎
 │   │   ├── launcher/       # 默认软件唤起、托盘、Deadline 通知调度
 │   │   └── extensions/     # V2.0 扩展预留桩（V1 不含 AI 功能）
@@ -98,10 +104,19 @@ npm run test
 # 4. 编译生产包产物（输出至 out/）
 npm run build
 
-# 5. 打包桌面安装程序（输出至 release/）
-npm run package:win   # 在 Windows 生成 NSIS 安装包 (.exe)
-npm run package:mac   # 在 macOS 生成 Universal 安装包 (.dmg / .zip)
+# 5. 打包生成可安装应用（输出至 release/ 目录）
+# Windows（生成 release/LabBox-1.1.0-win-x64-setup.exe 安装包，需在 Windows 本机运行）：
+npm run package:win
+
+# macOS（生成 release/LabBox-1.1.0-mac-universal.dmg 与 .zip，需在 macOS 或 macOS CI 运行）：
+npm run package:mac
 ```
+
+> **国内打包镜像加速**：首次执行 `package:win` 或 `package:mac` 时，`electron-builder` 会下载签名/NSIS 工具链与对应平台 Electron 包。如网络较慢，可在打包前设置镜像环境变量：
+> - Windows PowerShell：`$env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"; $env:ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/"; npm run package:win`
+> - macOS / Linux：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ npm run package:mac`
+>
+> **跨平台限制说明**：macOS 应用签名与 `.dmg` 镜像打包依赖 macOS 系统工具（如 `hdiutil`），无法直接在 Windows 下生成 `.dmg`，需在 Mac 电脑或 GitHub Actions `macos-latest` Runner 上执行 `npm run package:mac`。
 
 ---
 

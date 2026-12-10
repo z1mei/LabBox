@@ -99,6 +99,17 @@ export class Win32Adapter implements IPlatformAdapter {
     if (!fs.existsSync(dirPath)) return;
 
     const lower = dirPath.toLowerCase().replace(/[\\/]+$/, '');
+    // 如果用户从「在文件夹中显示」复制了月份子目录（如 ...\msg\file\2026-12），自动退回上一级 file 目录
+    const parentDir = path.dirname(dirPath);
+    const parentLower = parentDir.toLowerCase().replace(/[\\/]+$/, '');
+    if (
+      /^\d{4}-\d{2}$/.test(path.basename(dirPath)) &&
+      (parentLower.endsWith('\\msg\\file') || parentLower.endsWith('\\filestorage\\file'))
+    ) {
+      addCandidate(parentDir, `${labelPrefix} (已自动定位到上级文件目录)`);
+      return;
+    }
+
     // 如果本身就已经是 ...\msg\file 或 ...\FileStorage\File，直接收录
     if (lower.endsWith('\\msg\\file') || lower.endsWith('\\filestorage\\file')) {
       addCandidate(dirPath, `${labelPrefix}`);
@@ -228,6 +239,21 @@ export class Win32Adapter implements IPlatformAdapter {
   }
 
   createTrayIcon(nativeImage: typeof Electron.nativeImage): TrayIconConfig {
+    const candidates = [
+      path.join(__dirname, '../../resources/icon.png'),
+      path.join(process.cwd(), 'resources', 'icon.png')
+    ];
+    for (const candidate of candidates) {
+      if (fs.existsSync(candidate)) {
+        const loaded = nativeImage.createFromPath(candidate);
+        if (!loaded.isEmpty()) {
+          return {
+            icon: loaded.resize({ width: 16, height: 16, quality: 'best' }),
+            tooltip: 'LabBox 作业管家（后台监听运行中）'
+          };
+        }
+      }
+    }
     const icon = nativeImage.createFromDataURL(createWinSvgDataUrl()).resize({
       width: 16,
       height: 16

@@ -4,11 +4,13 @@ import {
   type AcceptSnifferInput,
   type AppSettings,
   type AttachFilesInput,
+  type EditableFileCategory,
   type ImportTaskInput,
   type UpdateTaskInput
 } from '@shared/index';
 import type { IPlatformAdapter } from '../platform';
 import type { DatabaseService } from '../modules/database/DatabaseService';
+import { readClipboardFilePaths } from '../modules/launcher/clipboardFiles';
 import type { WeChatSnifferService } from '../modules/sniffer/WeChatSnifferService';
 import type { TaskApplicationService } from '../modules/tasks/TaskApplicationService';
 
@@ -61,10 +63,23 @@ export function registerIpcHandlers(deps: HandlerDeps): void {
   ipcMain.handle(IPC_CHANNELS.FILES_REVEAL, (_e, taskId: string, fileId?: string) =>
     tasks.revealInExplorer(taskId, fileId)
   );
+  ipcMain.handle(IPC_CHANNELS.FILES_OPEN_COURSE_FOLDER, (_e, sampleTaskId: string) =>
+    tasks.openCourseFolder(sampleTaskId)
+  );
   ipcMain.handle(
     IPC_CHANNELS.FILES_RELINK,
     (_e, taskId: string, fileId: string, newLocalPath: string) =>
       tasks.relinkFile(taskId, fileId, newLocalPath)
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_SET_ROLE,
+    (_e, taskId: string, fileId: string, category: EditableFileCategory) =>
+      tasks.setTaskFileRole(taskId, fileId, category)
+  );
+  ipcMain.handle(
+    IPC_CHANNELS.FILES_DELETE,
+    (_e, taskId: string, fileId: string, deleteFromDisk?: boolean) =>
+      tasks.deleteTaskFile(taskId, fileId, deleteFromDisk)
   );
 
   // Sniffer
@@ -124,4 +139,6 @@ export function registerIpcHandlers(deps: HandlerDeps): void {
     if (res.canceled) return [];
     return res.filePaths;
   });
+
+  ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ_FILES, () => readClipboardFilePaths());
 }

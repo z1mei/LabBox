@@ -4,6 +4,8 @@ export type TaskStatus = 'not_started' | 'in_progress' | 'completed' | 'archived
 
 export type FileRole = 'source' | 'material' | 'work';
 
+export type EditableFileCategory = 'primary_work' | 'material';
+
 export type UrgencyBucket = 'overdue' | 'due_24h' | 'due_3d' | 'upcoming' | 'completed';
 
 export interface PlatformInfo {

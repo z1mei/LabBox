@@ -55,8 +55,7 @@ export class StorageService {
 
   ensureTaskDirectories(workspaceRoot: string, relativeTaskDir: string): string {
     const taskDir = this.resolveTaskDir(workspaceRoot, relativeTaskDir);
-    fs.mkdirSync(path.join(taskDir, 'source'), { recursive: true });
-    fs.mkdirSync(path.join(taskDir, 'work'), { recursive: true });
+    fs.mkdirSync(taskDir, { recursive: true });
     return taskDir;
   }
 
@@ -80,151 +79,6 @@ export class StorageService {
     return candidate;
   }
 
-  /**
-   * 导入作业源文件：
-   * 1. 复制文件至 source/（永不覆盖原文件、不删除原位置）；
-   * 2. 若为 .zip，自动安全解压至 source/extracted/ 并索引内部 docx/pdf 及 ppt/asm/c 等全部实验资料。
-   */
-  importSourceFiles(
-    workspaceRoot: string,
-    task: AssignmentTask,
-    sourcePaths: string[]
-  ): ManagedFileRecord[] {
-    const taskDir = this.ensureTaskDirectories(workspaceRoot, task.relativeTaskDir);
-    const sourceDir = path.join(taskDir, 'source');
-    const createdFiles: ManagedFileRecord[] = [];
-    const now = new Date().toISOString();
-
-    for (let index = 0; index < sourcePaths.length; index++) {
-      const srcPath = sourcePaths[index];
-      if (!fs.existsSync(srcPath)) {
-        throw new Error(`找不到源文件：${srcPath}`);
-      }
-      const stat = fs.statSync(srcPath);
-      if (!stat.isFile()) continue;
-
-      const copiedAbs = this.copyFileWithoutOverwrite(srcPath, sourceDir);
-      const copiedName = path.basename(copiedAbs);
-      const ext = getLowerExtension(copiedName);
-      const relPath = normalizePosixPath(path.relative(taskDir, copiedAbs));
-
-      if (ext === '.zip') {
-        const zipBase = sanitizeSegment(copiedName.slice(0, -ext.length), 'archive');
-        const extractRoot = this.resolveUniqueDirectory(path.join(sourceDir, 'extracted'), zipBase);
-        const extracted = this.extractZipSafely(copiedAbs, extractRoot, taskDir);
-
-        // 检查解压内容里是否已包含主报告模板/指导书
-        const hasExtractedPrimary = extracted.some((f) => PRIMARY_DOC_EXTENSIONS.has(f.extension));
-
-        createdFiles.push({
-          id: crypto.randomUUID(),
-          taskId: task.id,
-          role: 'source',
-          originalName: copiedName,
-          relativePath: relPath,
-          extension: ext,
-          sizeBytes: stat.size,
-          isFromArchive: false,
-          isPrimary: !hasExtractedPrimary && index === 0,
-          lastOpenedAt: null,
-          createdAt: now
-        });
-
-        let markedPrimary = false;
-        for (const item of extracted) {
-          const isDoc = PRIMARY_DOC_EXTENSIONS.has(item.extension);
-          const role: FileRole = isDoc ? 'source' : 'material';
-          const shouldBePrimary = !markedPrimary && item.extension === '.docx';
-          if (shouldBePrimary) markedPrimary = true;
-
-          createdFiles.push({
-            id: crypto.randomUUID(),
-            taskId: task.id,
-            role,
-            originalName: item.originalName,
-            relativePath: item.relativePath,
-            extension: item.extension,
-            sizeBytes: item.sizeBytes,
-            isFromArchive: true,
-            isPrimary: shouldBePrimary,
-            lastOpenedAt: null,
-            createdAt: now
-          });
-        }
-
-        // 若没有 docx，优先把第一个 pdf 设为 primary
-        if (!markedPrimary && hasExtractedPrimary) {
-          const firstPdf = createdFiles.find(
-            (f) => f.isFromArchive && PRIMARY_DOC_EXTENSIONS.has(f.extension)
-          );
-          if (firstPdf) firstPdf.isPrimary = true;
-        }
-      } else {
-        const isFirstAndOnlyDoc =
-          sourcePaths.length === 1 || PRIMARY_DOC_EXTENSIONS.has(ext);
-        const role: FileRole = isFirstAndOnlyDoc ? 'source' : 'material';
-
-        createdFiles.push({
-          id: crypto.randomUUID(),
-          taskId: task.id,
-          role,
-          originalName: copiedName,
-          relativePath: relPath,
-          extension: ext,
-          sizeBytes: stat.size,
-          isFromArchive: false,
-          isPrimary: index === 0,
-          lastOpenedAt: null,
-          createdAt: now
-        });
-      }
-    }
-
-    return createdFiles;
-  }
-
-  /**
-   * 补充挂载外部资料（放入 source/materials/）或作答文件（放入 work/）
-   */
-  attachFiles(
-    workspaceRoot: string,
-    task: AssignmentTask,
-    filePaths: string[],
-    role: 'material' | 'work'
-  ): ManagedFileRecord[] {
-    const taskDir = this.ensureTaskDirectories(workspaceRoot, task.relativeTaskDir);
-    const targetDir =
-      role === 'work' ? path.join(taskDir, 'work') : path.join(taskDir, 'source', 'materials');
-    const now = new Date().toISOString();
-    const records: ManagedFileRecord[] = [];
-
-    for (let i = 0; i < filePaths.length; i++) {
-      const src = filePaths[i];
-      if (!fs.existsSync(src)) continue;
-      const stat = fs.statSync(src);
-      if (!stat.isFile()) continue;
-
-      const copiedAbs = this.copyFileWithoutOverwrite(src, targetDir);
-      const copiedName = path.basename(copiedAbs);
-      const ext = getLowerExtension(copiedName);
-      records.push({
-        id: crypto.randomUUID(),
-        taskId: task.id,
-        role,
-        originalName: copiedName,
-        relativePath: normalizePosixPath(path.relative(taskDir, copiedAbs)),
-        extension: ext,
-        sizeBytes: stat.size,
-        isFromArchive: false,
-        isPrimary: role === 'work' && i === 0,
-        lastOpenedAt: null,
-        createdAt: now
-      });
-    }
-
-    return records;
-  }
-
   buildWorkFileName(
     task: AssignmentTask,
     extension: string,
@@ -242,66 +96,176 @@ export class StorageService {
   }
 
   /**
-   * 在 work/ 中准备可编辑的作答文件：
-   * - 不生成空 Word 模板，而是直接将导入的作业文件复制到 work/；
-   * - 若已填写学号/姓名，自动将作答版命名为「学号+姓名+实验几」；否则使用「课程_实验」。
+   * 导入作业文件：
+   * - 不再区分 source/ 与 work/ 留存源文件，直接放入任务目录中供编辑；
+   * - 若填写了学号或姓名，自动将主作业文档重命名为「学号+姓名+实验几」；
+   * - 若为 .zip，直接安全解压到任务目录中并索引内部文档与配套资料。
    */
-  createWorkFileFromTask(
+  importSourceFiles(
     workspaceRoot: string,
     task: AssignmentTask,
-    files: ManagedFileRecord[],
-    options?: {
-      studentId?: string;
-      studentName?: string;
-      preferredTemplateFileId?: string;
-    }
-  ): { record: ManagedFileRecord; absPath: string } {
+    sourcePaths: string[],
+    studentOptions?: { studentId?: string; studentName?: string }
+  ): ManagedFileRecord[] {
     const taskDir = this.ensureTaskDirectories(workspaceRoot, task.relativeTaskDir);
-    const workDir = path.join(taskDir, 'work');
+    const createdFiles: ManagedFileRecord[] = [];
+    const now = new Date().toISOString();
+    const hasStudentIdentity = Boolean(
+      studentOptions?.studentId?.trim() || studentOptions?.studentName?.trim()
+    );
 
-    const template = this.pickTemplateFile(files, options?.preferredTemplateFileId);
-    if (!template) {
-      throw new Error('该作业尚未关联源作业文件，无法创建作答副本');
+    for (let index = 0; index < sourcePaths.length; index++) {
+      const srcPath = sourcePaths[index];
+      if (!fs.existsSync(srcPath)) {
+        throw new Error(`找不到文件：${srcPath}`);
+      }
+      const stat = fs.statSync(srcPath);
+      if (!stat.isFile()) continue;
+
+      const ext = getLowerExtension(path.basename(srcPath));
+
+      if (ext === '.zip') {
+        const extracted = this.extractZipSafely(srcPath, taskDir, taskDir);
+        if (extracted.length === 0) {
+          // 空压缩包兜底保留原文件
+          const copiedAbs = this.copyFileWithoutOverwrite(srcPath, taskDir);
+          const copiedName = path.basename(copiedAbs);
+          createdFiles.push({
+            id: crypto.randomUUID(),
+            taskId: task.id,
+            role: 'work',
+            originalName: copiedName,
+            relativePath: normalizePosixPath(path.relative(taskDir, copiedAbs)),
+            extension: ext,
+            sizeBytes: stat.size,
+            isFromArchive: false,
+            isPrimary: createdFiles.every((f) => !f.isPrimary),
+            lastOpenedAt: null,
+            createdAt: now
+          });
+          continue;
+        }
+
+        // 挑选压缩包内主作答文档（优先 docx/doc，其次 pdf）
+        const primaryCandidate =
+          extracted.find((item) => item.extension === '.docx' || item.extension === '.doc') ??
+          extracted.find((item) => item.extension === '.pdf') ??
+          extracted[0];
+
+        for (const item of extracted) {
+          const isPrimaryItem = item === primaryCandidate && createdFiles.every((f) => !f.isPrimary);
+          let finalRelPath = item.relativePath;
+          let finalName = item.originalName;
+
+          if (isPrimaryItem && hasStudentIdentity && PRIMARY_DOC_EXTENSIONS.has(item.extension)) {
+            const renamed = this.renameFileSafely(
+              this.resolveManagedFilePath(workspaceRoot, task.relativeTaskDir, item.relativePath),
+              this.buildWorkFileName(
+                task,
+                item.extension,
+                studentOptions?.studentId,
+                studentOptions?.studentName
+              )
+            );
+            finalName = path.basename(renamed);
+            finalRelPath = normalizePosixPath(path.relative(taskDir, renamed));
+          }
+
+          createdFiles.push({
+            id: crypto.randomUUID(),
+            taskId: task.id,
+            role: isPrimaryItem ? 'work' : 'material',
+            originalName: finalName,
+            relativePath: finalRelPath,
+            extension: item.extension,
+            sizeBytes: item.sizeBytes,
+            isFromArchive: true,
+            isPrimary: isPrimaryItem,
+            lastOpenedAt: null,
+            createdAt: now
+          });
+        }
+      } else {
+        const shouldBePrimary =
+          createdFiles.every((f) => !f.isPrimary) &&
+          (sourcePaths.length === 1 || PRIMARY_DOC_EXTENSIONS.has(ext) || index === 0);
+
+        const desiredName =
+          shouldBePrimary && hasStudentIdentity && PRIMARY_DOC_EXTENSIONS.has(ext)
+            ? this.buildWorkFileName(
+                task,
+                ext,
+                studentOptions?.studentId,
+                studentOptions?.studentName
+              )
+            : undefined;
+
+        const copiedAbs = this.copyFileWithoutOverwrite(srcPath, taskDir, desiredName);
+        const copiedName = path.basename(copiedAbs);
+        const role: FileRole = shouldBePrimary ? 'work' : 'material';
+
+        createdFiles.push({
+          id: crypto.randomUUID(),
+          taskId: task.id,
+          role,
+          originalName: copiedName,
+          relativePath: normalizePosixPath(path.relative(taskDir, copiedAbs)),
+          extension: ext,
+          sizeBytes: stat.size,
+          isFromArchive: false,
+          isPrimary: shouldBePrimary,
+          lastOpenedAt: null,
+          createdAt: now
+        });
+      }
     }
 
-    const templateAbs = this.resolveManagedFilePath(
-      workspaceRoot,
-      task.relativeTaskDir,
-      template.relativePath
-    );
-    if (!fs.existsSync(templateAbs)) {
-      throw new Error(`源作业文件不存在或已缺失：${template.originalName}`);
-    }
-
-    const desiredName = this.buildWorkFileName(
-      task,
-      template.extension,
-      options?.studentId,
-      options?.studentName
-    );
-    const createdAbs = this.copyFileWithoutOverwrite(templateAbs, workDir, desiredName);
-
-    const stat = fs.statSync(createdAbs);
-    const fileName = path.basename(createdAbs);
-    const record: ManagedFileRecord = {
-      id: crypto.randomUUID(),
-      taskId: task.id,
-      role: 'work',
-      originalName: fileName,
-      relativePath: normalizePosixPath(path.relative(taskDir, createdAbs)),
-      extension: template.extension,
-      sizeBytes: stat.size,
-      isFromArchive: false,
-      isPrimary: true,
-      lastOpenedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString()
-    };
-
-    return { record, absPath: createdAbs };
+    return createdFiles;
   }
 
   /**
-   * 将配套实验源码/课件（如 .asm / .c / .py）复制到 work/ 供修改，保留 source/ 原件不变
+   * 补充添加文件或配套资料到任务目录
+   */
+  attachFiles(
+    workspaceRoot: string,
+    task: AssignmentTask,
+    filePaths: string[],
+    role: 'material' | 'work',
+    allowMakePrimary = true
+  ): ManagedFileRecord[] {
+    const taskDir = this.ensureTaskDirectories(workspaceRoot, task.relativeTaskDir);
+    const now = new Date().toISOString();
+    const records: ManagedFileRecord[] = [];
+
+    for (let i = 0; i < filePaths.length; i++) {
+      const src = filePaths[i];
+      if (!fs.existsSync(src)) continue;
+      const stat = fs.statSync(src);
+      if (!stat.isFile()) continue;
+
+      const copiedAbs = this.copyFileWithoutOverwrite(src, taskDir);
+      const copiedName = path.basename(copiedAbs);
+      const ext = getLowerExtension(copiedName);
+      records.push({
+        id: crypto.randomUUID(),
+        taskId: task.id,
+        role,
+        originalName: copiedName,
+        relativePath: normalizePosixPath(path.relative(taskDir, copiedAbs)),
+        extension: ext,
+        sizeBytes: stat.size,
+        isFromArchive: false,
+        isPrimary: allowMakePrimary && role === 'work' && i === 0,
+        lastOpenedAt: null,
+        createdAt: now
+      });
+    }
+
+    return records;
+  }
+
+  /**
+   * 兼容旧版本调用或复制材料到同级目录
    */
   copyMaterialToWork(
     workspaceRoot: string,
@@ -315,11 +279,10 @@ export class StorageService {
       materialFile.relativePath
     );
     if (!fs.existsSync(srcAbs)) {
-      throw new Error(`配套资料文件不存在：${materialFile.originalName}`);
+      throw new Error(`文件不存在：${materialFile.originalName}`);
     }
 
-    const workDir = path.join(taskDir, 'work');
-    const copiedAbs = this.copyFileWithoutOverwrite(srcAbs, workDir, materialFile.originalName);
+    const copiedAbs = this.copyFileWithoutOverwrite(srcAbs, taskDir, materialFile.originalName);
     const stat = fs.statSync(copiedAbs);
     const copiedName = path.basename(copiedAbs);
 
@@ -340,7 +303,11 @@ export class StorageService {
     return { record, absPath: copiedAbs };
   }
 
-  hydrateMissingFlags(workspaceRoot: string, taskDirRel: string, files: ManagedFileRecord[]): ManagedFileRecord[] {
+  hydrateMissingFlags(
+    workspaceRoot: string,
+    taskDirRel: string,
+    files: ManagedFileRecord[]
+  ): ManagedFileRecord[] {
     return files.map((file) => {
       const abs = this.resolveManagedFilePath(workspaceRoot, taskDirRel, file.relativePath);
       return {
@@ -357,36 +324,38 @@ export class StorageService {
     }
   }
 
-  private pickTemplateFile(
-    files: ManagedFileRecord[],
-    preferredId?: string
-  ): ManagedFileRecord | undefined {
-    if (preferredId) {
-      const exact = files.find((f) => f.id === preferredId);
-      if (exact) return exact;
-    }
-    const sourceDocx = files.find(
-      (f) => f.role === 'source' && (f.extension === '.docx' || f.extension === '.doc')
+  deleteManagedFile(
+    workspaceRoot: string,
+    relativeTaskDir: string,
+    relativeFilePath: string
+  ): void {
+    const taskDir = path.resolve(this.resolveTaskDir(workspaceRoot, relativeTaskDir));
+    const absFile = path.resolve(
+      this.resolveManagedFilePath(workspaceRoot, relativeTaskDir, relativeFilePath)
     );
-    if (sourceDocx) return sourceDocx;
-    const sourcePdf = files.find((f) => f.role === 'source' && f.extension === '.pdf');
-    if (sourcePdf) return sourcePdf;
-    const nonZipSource = files.find((f) => f.role === 'source' && f.extension !== '.zip');
-    if (nonZipSource) return nonZipSource;
-    const firstMaterial = files.find((f) => f.role === 'material');
-    if (firstMaterial) return firstMaterial;
-    return files.find((f) => f.role === 'source');
+    const rel = path.relative(taskDir, absFile);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+      return;
+    }
+    if (fs.existsSync(absFile) && fs.statSync(absFile).isFile()) {
+      fs.rmSync(absFile, { force: true });
+    }
   }
 
-  private resolveUniqueDirectory(parentDir: string, folderName: string): string {
-    fs.mkdirSync(parentDir, { recursive: true });
-    let candidate = path.join(parentDir, folderName);
+  private renameFileSafely(absPath: string, desiredName: string): string {
+    const dir = path.dirname(absPath);
+    const safeName = sanitizeFileName(desiredName);
+    if (path.basename(absPath) === safeName) return absPath;
+
+    const ext = path.extname(safeName);
+    const base = ext ? safeName.slice(0, -ext.length) : safeName;
+    let candidate = path.join(dir, safeName);
     let version = 2;
     while (fs.existsSync(candidate)) {
-      candidate = path.join(parentDir, `${folderName}_v${version}`);
+      candidate = path.join(dir, `${base}_v${version}${ext}`);
       version += 1;
     }
-    fs.mkdirSync(candidate, { recursive: true });
+    fs.renameSync(absPath, candidate);
     return candidate;
   }
 
@@ -413,7 +382,6 @@ export class StorageService {
       const decodedName = decodeZipEntryName(entry).replace(/\\/g, '/').replace(/^\/+/, '');
       if (!decodedName) continue;
 
-      // 跳过 macOS 打包元数据与系统垃圾文件
       if (
         decodedName.startsWith('__MACOSX/') ||
         decodedName.endsWith('/.DS_Store') ||
@@ -425,7 +393,7 @@ export class StorageService {
 
       const rawSegments = decodedName.split('/').filter((s) => s.length > 0 && s !== '.');
       if (rawSegments.some((s) => s === '..')) {
-        continue; // 防止路径穿越
+        continue;
       }
 
       const sanitizedSegments = rawSegments.map((seg, idx) =>
@@ -439,7 +407,7 @@ export class StorageService {
         targetAbs !== resolvedExtractRoot &&
         !targetAbs.startsWith(resolvedExtractRoot + path.sep)
       ) {
-        continue; // 二次防护 Zip Slip
+        continue;
       }
 
       if (entry.isDirectory) {
@@ -449,12 +417,23 @@ export class StorageService {
 
       fs.mkdirSync(path.dirname(targetAbs), { recursive: true });
       const data = entry.getData();
-      fs.writeFileSync(targetAbs, data);
+      // 若压缩包内存在同名文件冲突，防覆盖重命名
+      let finalTarget = targetAbs;
+      if (fs.existsSync(finalTarget)) {
+        const ext = path.extname(targetAbs);
+        const base = ext ? path.basename(targetAbs, ext) : path.basename(targetAbs);
+        let ver = 2;
+        while (fs.existsSync(finalTarget)) {
+          finalTarget = path.join(path.dirname(targetAbs), `${base}_v${ver}${ext}`);
+          ver += 1;
+        }
+      }
+      fs.writeFileSync(finalTarget, data);
 
-      const fileName = path.basename(targetAbs);
+      const fileName = path.basename(finalTarget);
       results.push({
         originalName: fileName,
-        relativePath: normalizePosixPath(path.relative(taskDir, targetAbs)),
+        relativePath: normalizePosixPath(path.relative(taskDir, finalTarget)),
         extension: getLowerExtension(fileName),
         sizeBytes: data.length
       });

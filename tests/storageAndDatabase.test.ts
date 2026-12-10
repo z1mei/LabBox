@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 describe('DatabaseService + StorageService + TaskApplicationService', () => {
-  it('preserves source and work separately, auto-extracts GBK zip safely, and copies materials', async () => {
+  it('imports directly into task folder, auto-extracts GBK zip safely, and edits in place', async () => {
     const root = makeTempDir('labbox-test-');
     const workspaceRoot = path.join(root, 'workspace');
     const stagingDir = path.join(root, 'incoming');
@@ -74,38 +74,41 @@ describe('DatabaseService + StorageService + TaskApplicationService', () => {
       deadline: '2026-12-10T23:59:00Z'
     });
 
-    // 验证目录与文件双保存、压缩包自动解压
-    expect(fs.existsSync(path.join(imported.absoluteTaskDir, 'source', '微机原理实验三.zip'))).toBe(
-      true
-    );
+    // 验证直接解压到任务目录（无 source/ 与 work/ 分离），并拦截 Zip Slip，同时按学号+姓名+实验几重命名主文档
+    expect(fs.existsSync(path.join(imported.absoluteTaskDir, 'source'))).toBe(false);
+    expect(fs.existsSync(path.join(imported.absoluteTaskDir, 'work'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'evil.txt'))).toBe(false);
 
     const fileNames = imported.files.map((f) => f.originalName);
-    expect(fileNames).toContain('template.docx');
+    expect(fileNames).toContain('20240101张三实验三.docx');
     expect(fileNames).toContain('guide.pdf');
     expect(fileNames).toContain('微机原理课件.pptx');
     expect(fileNames).toContain('starter.asm');
     expect(fileNames).toContain('main.c');
 
+    const primaryDoc = imported.files.find((f) => f.isPrimary)!;
+    expect(primaryDoc.role).toBe('work');
+    expect(primaryDoc.originalName).toBe('20240101张三实验三.docx');
+    expect(fs.existsSync(path.join(imported.absoluteTaskDir, primaryDoc.relativePath))).toBe(true);
+
     const asmRecord = imported.files.find((f) => f.originalName === 'starter.asm')!;
     expect(asmRecord.role).toBe('material');
 
-    // 验证开始做作业：复制模板至 work/ 并自动按「学号+姓名+实验几」命名，而不污染 source/
+    // 验证开始写作业：直接打开导入后的主文档，不额外生成副本
     const startRes = await appService.startOrContinueWork(imported.id);
-    expect(startRes.createdNewFile).toBe(true);
-    expect(startRes.openedFile.role).toBe('work');
+    expect(startRes.createdNewFile).toBe(false);
+    expect(startRes.openedFile.id).toBe(primaryDoc.id);
     expect(startRes.openedFile.originalName).toBe('20240101张三实验三.docx');
-    expect(startRes.openedFile.relativePath.startsWith('work/')).toBe(true);
     expect(startRes.task.status).toBe('in_progress');
     expect(openedPaths.length).toBe(1);
+    expect(openedPaths[0]).toBe(path.join(imported.absoluteTaskDir, primaryDoc.relativePath));
 
-    // 验证复制配套源码到 work/ 修改
-    const matRes = await appService.copyMaterialToWork(imported.id, asmRecord.id);
-    expect(matRes.openedFile.role).toBe('work');
-    expect(matRes.openedFile.originalName).toBe('starter.asm');
-    expect(fs.existsSync(path.join(imported.absoluteTaskDir, 'work', 'starter.asm'))).toBe(true);
+    // 验证直接打开配套源码修改（同目录原件编辑）
+    await appService.openManagedFile(imported.id, asmRecord.id);
+    expect(openedPaths.length).toBe(2);
+    expect(fs.existsSync(path.join(imported.absoluteTaskDir, asmRecord.relativePath))).toBe(true);
 
-    // 验证 PDF 源文件作答版直接复制打开原导入文件（不新建空白 Word），并命名为学号+姓名+实验几
+    // 验证单独导入 PDF 文件时也直接放进任务目录按学号+姓名+实验几命名，不新建重复副本
     const pdfPath = path.join(stagingDir, '操作系统实验一指导书.pdf');
     fs.writeFileSync(pdfPath, '%PDF-1.4 mock');
     const pdfTask = appService.importTask({
@@ -116,10 +119,10 @@ describe('DatabaseService + StorageService + TaskApplicationService', () => {
       deadline: '2026-12-12T23:59:00Z'
     });
     const pdfStart = await appService.startOrContinueWork(pdfTask.id);
-    expect(pdfStart.createdNewFile).toBe(true);
+    expect(pdfStart.createdNewFile).toBe(false);
     expect(pdfStart.openedFile.extension).toBe('.pdf');
     expect(pdfStart.openedFile.originalName).toBe('20240101张三实验一.pdf');
-    expect(fs.existsSync(path.join(pdfTask.absoluteTaskDir, 'work', '20240101张三实验一.pdf'))).toBe(
+    expect(fs.existsSync(path.join(pdfTask.absoluteTaskDir, '20240101张三实验一.pdf'))).toBe(
       true
     );
 
@@ -140,6 +143,19 @@ describe('DatabaseService + StorageService + TaskApplicationService', () => {
     const u3 = appService.updateTask({ id: pdfTask.id, status: 'completed' });
     expect(u3.status).toBe('completed');
     expect(u3.courseName).toBe('Linux 操作系统');
+
+    // 验证文件角色切换（主作业文档 <-> 材料）与单文件删除
+    const guideRecord = imported.files.find((f) => f.originalName === 'guide.pdf')!;
+    const switchedPrimary = appService.setTaskFileRole(imported.id, guideRecord.id, 'primary_work');
+    expect(switchedPrimary.files.find((f) => f.id === guideRecord.id)?.isPrimary).toBe(true);
+    expect(switchedPrimary.files.find((f) => f.id === guideRecord.id)?.role).toBe('work');
+    expect(switchedPrimary.files.find((f) => f.id === primaryDoc.id)?.isPrimary).toBe(false);
+    expect(switchedPrimary.files.find((f) => f.id === primaryDoc.id)?.role).toBe('material');
+
+    const mainCRecord = switchedPrimary.files.find((f) => f.originalName === 'main.c')!;
+    const afterDelete = appService.deleteTaskFile(imported.id, mainCRecord.id, true);
+    expect(afterDelete.files.some((f) => f.id === mainCRecord.id)).toBe(false);
+    expect(fs.existsSync(path.join(imported.absoluteTaskDir, mainCRecord.relativePath))).toBe(false);
 
     db.close();
   });

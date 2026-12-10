@@ -1,5 +1,6 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, nativeImage } from 'electron';
 import { IPC_CHANNELS } from '@shared/index';
 import { registerIpcHandlers } from './ipc/registerHandlers';
 import { DatabaseService } from './modules/database/DatabaseService';
@@ -33,8 +34,23 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
+function resolveAppIcon(): Electron.NativeImage | undefined {
+  const candidates = [
+    path.join(app.getAppPath(), 'resources', 'icon.png'),
+    path.join(__dirname, '../../resources/icon.png')
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return undefined;
+}
+
 function createWindow(): void {
   const platformWindowOpts = platformAdapter.getWindowOptions();
+  const appIcon = resolveAppIcon();
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 840,
@@ -42,6 +58,7 @@ function createWindow(): void {
     minHeight: 680,
     show: false,
     backgroundColor: '#FAFBFD',
+    icon: appIcon,
     ...platformWindowOpts,
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),

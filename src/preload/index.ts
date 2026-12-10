@@ -4,6 +4,7 @@ import {
   type AcceptSnifferInput,
   type AppSettings,
   type AttachFilesInput,
+  type EditableFileCategory,
   type ImportTaskInput,
   type LabBoxApi,
   type SnifferEventItem,
@@ -29,8 +30,14 @@ const api: LabBoxApi = {
     ipcRenderer.invoke(IPC_CHANNELS.FILES_COPY_MATERIAL_TO_WORK, taskId, materialFileId),
   revealInExplorer: (taskId: string, fileId?: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_REVEAL, taskId, fileId),
+  openCourseFolder: (sampleTaskId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILES_OPEN_COURSE_FOLDER, sampleTaskId),
   relinkFile: (taskId: string, fileId: string, newLocalPath: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILES_RELINK, taskId, fileId, newLocalPath),
+  setTaskFileRole: (taskId: string, fileId: string, category: EditableFileCategory) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILES_SET_ROLE, taskId, fileId, category),
+  deleteTaskFile: (taskId: string, fileId: string, deleteFromDisk?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILES_DELETE, taskId, fileId, deleteFromDisk),
 
   detectWeChatPaths: () => ipcRenderer.invoke(IPC_CHANNELS.SNIFFER_DETECT_PATHS),
   resolveWeChatPath: (pickedPath: string) =>
@@ -53,6 +60,7 @@ const api: LabBoxApi = {
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
   pickDirectory: (title?: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_DIRECTORY, title),
   pickFiles: (title?: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_FILES, title),
+  readClipboardFiles: () => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_READ_FILES),
 
   onNavigateTask: (callback: (taskId: string) => void) => {
     const listener = (_e: Electron.IpcRendererEvent, taskId: string) => callback(taskId);

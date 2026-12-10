@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Bell, FolderSearch, Plus, Trash2, UserCheck } from 'lucide-react';
+import { Bell, Plus, Trash2, UserCheck } from 'lucide-react';
 import type { AppSettings, PlatformInfo, WeChatPathCandidate } from '@shared/index';
+import { WeChatPathGuide } from '../sniffer/WeChatPathGuide';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -73,25 +74,12 @@ export function SettingsView({
         setManualPathInput('');
       } else {
         setDetectedCandidates(resolved);
-        setDetectMsg(`已从所选路径定位到 ${resolved.length} 个目录，请点击右侧确认：`);
+        setDetectMsg(
+          `检测到该路径下存在 ${resolved.length} 个微信账号文件夹，请对照上方教程核对后，仅点击确认你当前使用的账号：`
+        );
       }
     } catch (err) {
       setDetectError(err instanceof Error ? err.message : '添加微信目录失败，请重试');
-    }
-  };
-
-  const handleDetectWeChat = async () => {
-    setDetectError('');
-    try {
-      const list = await window.labbox.detectWeChatPaths();
-      setDetectedCandidates(list);
-      setDetectMsg(
-        list.length > 0
-          ? `自动识别到 ${list.length} 个微信目录，请点击确认：`
-          : '未自动识别到微信默认目录，请按上方提示在微信设置中查看路径后粘贴或选择文件夹。'
-      );
-    } catch (err) {
-      setDetectError(err instanceof Error ? err.message : '自动识别微信目录失败');
     }
   };
 
@@ -99,7 +87,7 @@ export function SettingsView({
     setDetectError('');
     try {
       const picked = await window.labbox.pickDirectory(
-        '选择 xwechat_files 根目录，或账号下的 msg\\file / FileStorage\\File'
+        '选择微信账号的 msg/file 或 FileStorage/File 目录'
       );
       if (!picked) return;
       await resolveAndApplyWeChatPath(picked);
@@ -157,7 +145,9 @@ export function SettingsView({
 
   return (
     <div style={{ maxWidth: 880 }}>
-      <h1 style={{ margin: '0 0 16px', fontSize: 22, fontWeight: 700 }}>设置</h1>
+      <div className="page-header">
+        <h1 className="page-title">设置</h1>
+      </div>
 
       {/* Student Profile (Optional auto work naming) */}
       <div className="section-card">
@@ -227,41 +217,22 @@ export function SettingsView({
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="m3-btn m3-btn-tonal m3-btn-sm" onClick={handleDetectWeChat}>
-              <FolderSearch size={14} />
-              自动识别微信目录
-            </button>
-            <button type="button" className="m3-btn m3-btn-outlined m3-btn-sm" onClick={handleAddManualWeChatDir}>
+            <button type="button" className="m3-btn m3-btn-tonal m3-btn-sm" onClick={handleAddManualWeChatDir}>
               <Plus size={14} />
               选择文件夹
             </button>
           </div>
         </div>
 
-        <div
-          style={{
-            padding: '10px 12px',
-            borderRadius: 10,
-            background: '#eef4ff',
-            border: '1px solid #c7dbff',
-            fontSize: 12,
-            marginBottom: 12,
-            lineHeight: 1.6
-          }}
-        >
-          <div>
-            <strong>1. 去微信哪里看路径：</strong>打开电脑微信 → 左下角「≡」设置 → 文件管理 → 查看“文件管理位置”
-          </div>
-          <div>
-            <strong>2. 添加哪个文件夹：</strong>选里面的 <code>xwechat_files</code>（或具体账号下的 <code>msg\file</code> / <code>FileStorage\File</code>）
-          </div>
+        <div style={{ marginBottom: 12 }}>
+          <WeChatPathGuide />
         </div>
 
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
           <input
             className="m3-input"
             style={{ flex: 1 }}
-            placeholder="也可直接粘贴路径，如 E:\program\xwechat_files\wxid_xxx\msg\file"
+            placeholder="示例：xwechat_files/wxid_xxx/msg/file"
             value={manualPathInput}
             onChange={(e) => setManualPathInput(e.target.value)}
             onKeyDown={(e) => {

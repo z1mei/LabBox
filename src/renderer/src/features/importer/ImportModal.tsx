@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react';
-import { FileArchive, FilePlus2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ClipboardPaste, FileArchive, FilePlus2, X } from 'lucide-react';
 import { parseHomeworkMetadataFromName, type AppSettings, type ImportTaskInput } from '@shared/index';
 import { DeadlinePicker } from '../../design-system/DeadlinePicker';
 import { defaultDeadlineIso } from '../../utils/formatters';
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+}
 
 interface ImportModalProps {
   open: boolean;
@@ -57,26 +63,66 @@ export function ImportModal({
     }
   }, [open, initialFilePaths, settings.courses, settings.currentSemester]);
 
+  const appendFilePaths = useCallback(
+    (incoming: string[]) => {
+      if (incoming.length === 0) return;
+      const merged = Array.from(new Set([...filePaths, ...incoming]));
+      setFilePaths(merged);
+      setErrorText('');
+
+      const primaryName = pickPrimaryName(merged);
+      if (primaryName) {
+        const parsed = parseHomeworkMetadataFromName(primaryName, settings.courses);
+        if (!courseTouched && parsed.suggestedCourse) {
+          setCourseName(parsed.suggestedCourse);
+        }
+        if (!expTouched && parsed.suggestedExperiment) {
+          setExperimentLabel(parsed.suggestedExperiment);
+        }
+      }
+    },
+    [filePaths, settings.courses, courseTouched, expTouched]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const handlePaste = async (e: ClipboardEvent) => {
+      const eventPaths = Array.from(e.clipboardData?.files ?? [])
+        .map((f) => window.labbox.getPathForFile(f))
+        .filter(Boolean);
+      if (isEditableTarget(e.target) && eventPaths.length === 0) return;
+
+      const clipboardPaths = await window.labbox.readClipboardFiles();
+      const resolved = clipboardPaths.length >= eventPaths.length ? clipboardPaths : eventPaths;
+      if (resolved.length > 0) {
+        e.preventDefault();
+        appendFilePaths(resolved);
+      }
+    };
+    const listener = (e: ClipboardEvent) => {
+      void handlePaste(e);
+    };
+    window.addEventListener('paste', listener);
+    return () => window.removeEventListener('paste', listener);
+  }, [open, appendFilePaths]);
+
   if (!open) return null;
 
   const hasZip = filePaths.some((p) => p.toLowerCase().endsWith('.zip'));
 
   const handlePickMoreFiles = async () => {
     const picked = await window.labbox.pickFiles('选择源实验报告、压缩包或实验资料');
-    if (picked.length === 0) return;
-    const merged = Array.from(new Set([...filePaths, ...picked]));
-    setFilePaths(merged);
+    appendFilePaths(picked);
+  };
 
-    const primaryName = pickPrimaryName(merged);
-    if (primaryName) {
-      const parsed = parseHomeworkMetadataFromName(primaryName, settings.courses);
-      if (!courseTouched && parsed.suggestedCourse) {
-        setCourseName(parsed.suggestedCourse);
-      }
-      if (!expTouched && parsed.suggestedExperiment) {
-        setExperimentLabel(parsed.suggestedExperiment);
-      }
+  const handlePasteFiles = async () => {
+    setErrorText('');
+    const pasted = await window.labbox.readClipboardFiles();
+    if (pasted.length === 0) {
+      setErrorText('剪贴板中未检测到本地文件，请先复制文件后再粘贴');
+      return;
     }
+    appendFilePaths(pasted);
   };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
@@ -124,15 +170,21 @@ export function ImportModal({
               <span style={{ fontWeight: 600, fontSize: 13 }}>
                 已选文件（{filePaths.length}）
               </span>
-              <button type="button" className="m3-btn m3-btn-tonal m3-btn-sm" onClick={handlePickMoreFiles}>
-                <FilePlus2 size={14} />
-                选择文件
-              </button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="m3-btn m3-btn-outlined m3-btn-sm" onClick={handlePasteFiles}>
+                  <ClipboardPaste size={14} />
+                  粘贴文件
+                </button>
+                <button type="button" className="m3-btn m3-btn-tonal m3-btn-sm" onClick={handlePickMoreFiles}>
+                  <FilePlus2 size={14} />
+                  选择文件
+                </button>
+              </div>
             </div>
 
             {filePaths.length === 0 ? (
               <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
-                请选择或拖入实验报告、压缩包或课程资料
+                请选择、拖入或直接复制粘贴实验报告、压缩包或课程资料
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
