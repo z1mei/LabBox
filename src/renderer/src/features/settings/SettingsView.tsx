@@ -1,18 +1,53 @@
 import { useEffect, useState } from 'react';
-import { Bell, Plus, Trash2, UserCheck } from 'lucide-react';
-import type { AppSettings, PlatformInfo, WeChatPathCandidate } from '@shared/index';
+import {
+  Bell,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Plus,
+  RefreshCw,
+  Trash2,
+  UserCheck
+} from 'lucide-react';
+import {
+  GITHUB_RELEASES_PAGE_URL,
+  GITHUB_REPO_URL,
+  type AppSettings,
+  type PlatformInfo,
+  type UpdateCheckResult,
+  type UpdateDownloadProgress,
+  type UpdateReleaseAsset,
+  type WeChatPathCandidate
+} from '@shared/index';
+import { formatDateTime, formatFileSize } from '../../utils/formatters';
 import { WeChatPathGuide } from '../sniffer/WeChatPathGuide';
 
 interface SettingsViewProps {
   settings: AppSettings;
   platformInfo: PlatformInfo | null;
+  updateResult: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  downloadProgress: UpdateDownloadProgress | null;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  onCheckUpdates: () => Promise<void>;
+  onDownloadUpdate: (asset: UpdateReleaseAsset) => Promise<void>;
+  onCancelUpdateDownload: () => Promise<void>;
+  onOpenDownloadedUpdate: (savedPath: string, revealOnly?: boolean) => Promise<void>;
+  onOpenUpdateUrl: (url?: string) => Promise<void>;
 }
 
 export function SettingsView({
   settings,
   platformInfo,
-  onUpdateSettings
+  updateResult,
+  checkingUpdate,
+  downloadProgress,
+  onUpdateSettings,
+  onCheckUpdates,
+  onDownloadUpdate,
+  onCancelUpdateDownload,
+  onOpenDownloadedUpdate,
+  onOpenUpdateUrl
 }: SettingsViewProps) {
   const [studentId, setStudentId] = useState(settings.studentId);
   const [studentName, setStudentName] = useState(settings.studentName);
@@ -444,6 +479,307 @@ export function SettingsView({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Built-in GitHub Releases Update Channel */}
+      <div className="section-card">
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginBottom: 10
+          }}
+        >
+          <div>
+            <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Download size={16} />
+              软件更新（GitHub 通道）
+            </h3>
+            <div
+              style={{
+                fontSize: 12,
+                color: 'var(--md-sys-color-on-surface-variant)',
+                marginTop: 2,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap'
+              }}
+            >
+              <span>当前版本：v{platformInfo?.appVersion ?? '—'}</span>
+              <span>·</span>
+              <span>更新源：</span>
+              <button
+                type="button"
+                className="m3-btn m3-btn-text m3-btn-sm"
+                style={{ height: 'auto', padding: 0, fontSize: 12 }}
+                onClick={() => void onOpenUpdateUrl(GITHUB_REPO_URL)}
+              >
+                {GITHUB_REPO_URL}
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              type="button"
+              className="m3-btn m3-btn-outlined m3-btn-sm"
+              onClick={() => void onOpenUpdateUrl(GITHUB_RELEASES_PAGE_URL)}
+            >
+              <ExternalLink size={14} />
+              前往 Releases
+            </button>
+            <button
+              type="button"
+              className="m3-btn m3-btn-filled m3-btn-sm"
+              disabled={checkingUpdate}
+              onClick={() => void onCheckUpdates()}
+            >
+              <RefreshCw size={14} />
+              {checkingUpdate ? '检查中…' : '检查更新'}
+            </button>
+          </div>
+        </div>
+
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={settings.autoCheckUpdates}
+            onChange={(e) => void onUpdateSettings({ autoCheckUpdates: e.target.checked })}
+          />
+          启动时自动检查 GitHub 更新
+        </label>
+
+        {updateResult?.status === 'up_to_date' && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: '#ecfdf3',
+              color: '#146c2e',
+              fontSize: 12
+            }}
+          >
+            当前已是最新版本（v{updateResult.currentVersion}）· 上次检查：
+            {formatDateTime(updateResult.checkedAt)}
+          </div>
+        )}
+
+        {updateResult?.status === 'error' && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--md-sys-color-error-container)',
+              color: 'var(--md-sys-color-on-error-container)',
+              fontSize: 12,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+              flexWrap: 'wrap'
+            }}
+          >
+            <span>{updateResult.errorMessage || '检查更新失败，请稍后重试'}</span>
+            <button
+              type="button"
+              className="m3-btn m3-btn-outlined m3-btn-sm"
+              onClick={() => void onOpenUpdateUrl(updateResult.releaseUrl)}
+            >
+              手动前往 GitHub 查看
+            </button>
+          </div>
+        )}
+
+        {updateResult?.status === 'update_available' && (
+          <div
+            style={{
+              marginTop: 12,
+              padding: 12,
+              borderRadius: 12,
+              background: '#eef4ff',
+              border: '1px solid #c7dbff',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="course-pill">发现新版本 v{updateResult.latestVersion}</span>
+                {updateResult.publishedAt && (
+                  <span style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    发布于 {formatDateTime(updateResult.publishedAt)}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="m3-btn m3-btn-text m3-btn-sm"
+                onClick={() => void onOpenUpdateUrl(updateResult.releaseUrl)}
+              >
+                <ExternalLink size={13} />
+                前往 Release 页面下载
+              </button>
+            </div>
+
+            {updateResult.releaseNotes && (
+              <div
+                style={{
+                  maxHeight: 120,
+                  overflowY: 'auto',
+                  whiteSpace: 'pre-wrap',
+                  fontSize: 12,
+                  lineHeight: 1.55,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#ffffff',
+                  border: '1px solid #dce8ff',
+                  color: 'var(--md-sys-color-on-surface)'
+                }}
+              >
+                {updateResult.releaseNotes}
+              </div>
+            )}
+
+            {updateResult.matchedAsset ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                  匹配安装包：{updateResult.matchedAsset.name}
+                  {updateResult.matchedAsset.sizeBytes > 0
+                    ? `（${formatFileSize(updateResult.matchedAsset.sizeBytes)}）`
+                    : ''}
+                </div>
+
+                {downloadProgress?.status === 'downloading' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div
+                      style={{
+                        height: 8,
+                        borderRadius: 99,
+                        background: '#d3e3fd',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      <div
+                        style={{
+                          height: '100%',
+                          width: `${downloadProgress.percent}%`,
+                          background: 'var(--md-sys-color-primary)',
+                          transition: 'width 120ms linear'
+                        }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontSize: 12
+                      }}
+                    >
+                      <span className="tabular-nums">
+                        正在下载：{downloadProgress.percent}%（
+                        {formatFileSize(downloadProgress.receivedBytes)}
+                        {downloadProgress.totalBytes > 0
+                          ? ` / ${formatFileSize(downloadProgress.totalBytes)}`
+                          : ''}
+                        ）
+                      </span>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn-outlined m3-btn-sm"
+                        onClick={() => void onCancelUpdateDownload()}
+                      >
+                        取消下载
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {downloadProgress?.status === 'completed' && downloadProgress.savedPath && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 10,
+                      flexWrap: 'wrap'
+                    }}
+                  >
+                    <span style={{ fontSize: 12, color: '#146c2e', fontWeight: 600 }}>
+                      下载完成：{downloadProgress.assetName}
+                    </span>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn-outlined m3-btn-sm"
+                        onClick={() =>
+                          void onOpenDownloadedUpdate(downloadProgress.savedPath!, true)
+                        }
+                      >
+                        <FolderOpen size={14} />
+                        打开所在文件夹
+                      </button>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn-filled m3-btn-sm"
+                        onClick={() =>
+                          void onOpenDownloadedUpdate(downloadProgress.savedPath!, false)
+                        }
+                      >
+                        立即打开安装
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {downloadProgress?.status === 'error' && (
+                  <div style={{ fontSize: 12, color: 'var(--md-sys-color-error)' }}>
+                    {downloadProgress.errorMessage || '下载失败，请重试'}
+                  </div>
+                )}
+
+                {downloadProgress?.status === 'cancelled' && (
+                  <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                    已取消下载
+                  </div>
+                )}
+
+                {downloadProgress?.status !== 'downloading' &&
+                  downloadProgress?.status !== 'completed' && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="m3-btn m3-btn-filled m3-btn-sm"
+                        onClick={() => void onDownloadUpdate(updateResult.matchedAsset!)}
+                      >
+                        <Download size={14} />
+                        下载安装包
+                      </button>
+                    </div>
+                  )}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--md-sys-color-on-surface-variant)' }}>
+                未匹配到当前系统架构的安装包，请点击上方「前往 Release 页面下载」手动获取。
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* System & Tray Preferences */}

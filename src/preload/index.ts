@@ -8,6 +8,9 @@ import {
   type ImportTaskInput,
   type LabBoxApi,
   type SnifferEventItem,
+  type UpdateCheckResult,
+  type UpdateDownloadProgress,
+  type UpdateReleaseAsset,
   type UpdateTaskInput
 } from '@shared/index';
 
@@ -61,6 +64,26 @@ const api: LabBoxApi = {
   pickDirectory: (title?: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_DIRECTORY, title),
   pickFiles: (title?: string) => ipcRenderer.invoke(IPC_CHANNELS.DIALOG_PICK_FILES, title),
   readClipboardFiles: () => ipcRenderer.invoke(IPC_CHANNELS.CLIPBOARD_READ_FILES),
+
+  checkForUpdates: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK),
+  getLastUpdateResult: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_LAST),
+  downloadUpdate: (asset: UpdateReleaseAsset) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD, asset),
+  cancelUpdateDownload: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CANCEL_DOWNLOAD),
+  openDownloadedUpdate: (savedPath: string, revealOnly?: boolean) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPDATE_OPEN_DOWNLOADED, savedPath, revealOnly),
+  openUpdateUrl: (url?: string) => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_OPEN_REPO, url),
+  onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, result: UpdateCheckResult) => callback(result);
+    ipcRenderer.on(IPC_CHANNELS.UPDATE_ON_AVAILABLE, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_ON_AVAILABLE, listener);
+  },
+  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, progress: UpdateDownloadProgress) =>
+      callback(progress);
+    ipcRenderer.on(IPC_CHANNELS.UPDATE_ON_PROGRESS, listener);
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_ON_PROGRESS, listener);
+  },
 
   onNavigateTask: (callback: (taskId: string) => void) => {
     const listener = (_e: Electron.IpcRendererEvent, taskId: string) => callback(taskId);

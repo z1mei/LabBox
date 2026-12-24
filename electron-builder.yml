@@ -46,3 +46,7 @@ mac:
         - universal
 dmg:
   artifactName: '${productName}-${version}-mac-${arch}.${ext}'
+publish:
+  provider: github
+  owner: z1mei
+  repo: LabBox

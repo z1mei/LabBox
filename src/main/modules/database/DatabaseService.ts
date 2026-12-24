@@ -76,7 +76,8 @@ export function createDefaultSettings(defaultWorkspaceRoot: string): AppSettings
     snifferNegativeKeywords: [...DEFAULT_NEGATIVE_KEYWORDS],
     reminderHoursBefore: [72, 24, 3],
     onboardingCompleted: false,
-    minimizeToTray: true
+    minimizeToTray: true,
+    autoCheckUpdates: true
   };
 }
 
@@ -254,7 +255,11 @@ export class DatabaseService {
           : defaults.snifferNegativeKeywords,
         reminderHoursBefore: Array.isArray(parsed.reminderHoursBefore)
           ? parsed.reminderHoursBefore
-          : defaults.reminderHoursBefore
+          : defaults.reminderHoursBefore,
+        autoCheckUpdates:
+          typeof parsed.autoCheckUpdates === 'boolean'
+            ? parsed.autoCheckUpdates
+            : defaults.autoCheckUpdates
       };
     } catch {
       return defaults;

@@ -10,9 +10,12 @@ import { DeadlinePicker } from '../../design-system/DeadlinePicker';
 import { defaultDeadlineIso, formatDateTime, formatFileSize } from '../../utils/formatters';
 import { WeChatPathGuide } from './WeChatPathGuide';
 
+const CREATE_NEW_COURSE_VALUE = '__CREATE_NEW_COURSE__';
+
 interface SnifferInboxViewProps {
   events: SnifferEventItem[];
   tasks: TaskWithFiles[];
+  availableCourses: string[];
   settings: AppSettings;
   onScanNow: () => Promise<void>;
   onAccept: (input: AcceptSnifferInput) => Promise<void>;
@@ -24,14 +27,17 @@ interface SnifferInboxViewProps {
 interface DraftAcceptState {
   mode: 'new_task' | 'attach_material';
   courseName: string;
+  isCreatingCourse: boolean;
   experimentLabel: string;
   deadlineIso: string;
   targetTaskId: string;
+  errorText?: string;
 }
 
 export function SnifferInboxView({
   events,
   tasks,
+  availableCourses,
   settings,
   onScanNow,
   onAccept,
@@ -42,16 +48,29 @@ export function SnifferInboxView({
   const [scanning, setScanning] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, DraftAcceptState>>({});
 
+  const getItemCourseOptions = (
+    item: SnifferEventItem,
+    draftCourseName?: string,
+    isCreating?: boolean
+  ): string[] => {
+    const merged = new Set(availableCourses.filter(Boolean));
+    if (item.suggestedCourse.trim()) merged.add(item.suggestedCourse.trim());
+    if (draftCourseName?.trim() && !isCreating) merged.add(draftCourseName.trim());
+    return Array.from(merged).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  };
+
   const getDraft = (item: SnifferEventItem): DraftAcceptState => {
-    return (
-      drafts[item.id] ?? {
-        mode: item.suggestedRole === 'material' && tasks.length > 0 ? 'attach_material' : 'new_task',
-        courseName: item.suggestedCourse,
-        experimentLabel: item.suggestedExperiment,
-        deadlineIso: defaultDeadlineIso(7),
-        targetTaskId: tasks[0]?.id ?? ''
-      }
-    );
+    const existing = drafts[item.id];
+    if (existing) return existing;
+    const baseOptions = getItemCourseOptions(item);
+    return {
+      mode: item.suggestedRole === 'material' && tasks.length > 0 ? 'attach_material' : 'new_task',
+      courseName: item.suggestedCourse,
+      isCreatingCourse: baseOptions.length === 0,
+      experimentLabel: item.suggestedExperiment,
+      deadlineIso: defaultDeadlineIso(7),
+      targetTaskId: tasks[0]?.id ?? ''
+    };
   };
 
   const patchDraft = (item: SnifferEventItem, patch: Partial<DraftAcceptState>) => {
@@ -140,6 +159,14 @@ export function SnifferInboxView({
       ) : (
         events.map((item) => {
           const draft = getDraft(item);
+          const itemCourseOptions = getItemCourseOptions(
+            item,
+            draft.courseName,
+            draft.isCreatingCourse
+          );
+          const selectCourseValue = itemCourseOptions.includes(draft.courseName)
+            ? draft.courseName
+            : '';
           return (
             <div key={item.id} className="section-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
@@ -223,17 +250,81 @@ export function SnifferInboxView({
 
                 {draft.mode === 'new_task' ? (
                   <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr 220px' }}>
-                    <input
-                      className="m3-input"
-                      placeholder="课程名称"
-                      value={draft.courseName}
-                      onChange={(e) => patchDraft(item, { courseName: e.target.value })}
-                    />
+                    {!draft.isCreatingCourse ? (
+                      <select
+                        className="m3-input"
+                        aria-label="选择课程名称"
+                        value={selectCourseValue}
+                        onChange={(e) => {
+                          const picked = e.target.value;
+                          if (picked === CREATE_NEW_COURSE_VALUE) {
+                            patchDraft(item, {
+                              isCreatingCourse: true,
+                              courseName: '',
+                              errorText: undefined
+                            });
+                          } else {
+                            patchDraft(item, {
+                              courseName: picked,
+                              errorText: undefined
+                            });
+                          }
+                        }}
+                      >
+                        {selectCourseValue === '' && (
+                          <option value="" disabled>
+                            选择课程名称…
+                          </option>
+                        )}
+                        {itemCourseOptions.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                        <option value={CREATE_NEW_COURSE_VALUE}>+ 创建新课程名称…</option>
+                      </select>
+                    ) : (
+                      <div style={{ display: 'flex', gap: 6, minWidth: 0 }}>
+                        <input
+                          className="m3-input"
+                          style={{ flex: 1, minWidth: 0 }}
+                          placeholder="输入新课程名称…"
+                          value={draft.courseName}
+                          onChange={(e) =>
+                            patchDraft(item, {
+                              courseName: e.target.value,
+                              errorText: undefined
+                            })
+                          }
+                        />
+                        {itemCourseOptions.length > 0 && (
+                          <button
+                            type="button"
+                            className="m3-btn m3-btn-outlined m3-btn-sm"
+                            style={{ height: 40, flexShrink: 0 }}
+                            onClick={() =>
+                              patchDraft(item, {
+                                isCreatingCourse: false,
+                                courseName: item.suggestedCourse || itemCourseOptions[0] || '',
+                                errorText: undefined
+                              })
+                            }
+                          >
+                            选择已有
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <input
                       className="m3-input"
                       placeholder="实验名称"
                       value={draft.experimentLabel}
-                      onChange={(e) => patchDraft(item, { experimentLabel: e.target.value })}
+                      onChange={(e) =>
+                        patchDraft(item, {
+                          experimentLabel: e.target.value,
+                          errorText: undefined
+                        })
+                      }
                     />
                     <DeadlinePicker
                       compact
@@ -256,21 +347,37 @@ export function SnifferInboxView({
                   </select>
                 )}
 
+                {draft.errorText && (
+                  <div
+                    style={{
+                      color: 'var(--md-sys-color-error)',
+                      fontSize: 12,
+                      marginTop: 8
+                    }}
+                  >
+                    {draft.errorText}
+                  </div>
+                )}
+
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
                   <button
                     type="button"
                     className="m3-btn m3-btn-filled m3-btn-sm"
-                    onClick={() =>
-                      onAccept({
+                    onClick={() => {
+                      if (draft.mode === 'new_task' && !draft.courseName.trim()) {
+                        patchDraft(item, { errorText: '请选择或输入课程名称' });
+                        return;
+                      }
+                      void onAccept({
                         eventId: item.id,
                         mode: draft.mode,
                         semester: settings.currentSemester,
-                        courseName: draft.courseName,
-                        experimentLabel: draft.experimentLabel,
+                        courseName: draft.courseName.trim(),
+                        experimentLabel: draft.experimentLabel.trim(),
                         deadline: draft.deadlineIso,
                         targetTaskId: draft.targetTaskId
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Check size={14} />
                     确认收录（复制留档）

@@ -8,6 +8,9 @@ import type {
   SnifferEventItem,
   StartWorkResult,
   TaskWithFiles,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateReleaseAsset,
   UpdateTaskInput,
   WeChatPathCandidate
 } from '../types/domain';
@@ -44,6 +47,15 @@ export const IPC_CHANNELS = {
   DIALOG_PICK_DIRECTORY: 'labbox:dialog:pick-directory',
   DIALOG_PICK_FILES: 'labbox:dialog:pick-files',
   CLIPBOARD_READ_FILES: 'labbox:clipboard:read-files',
+
+  UPDATE_CHECK: 'labbox:update:check',
+  UPDATE_GET_LAST: 'labbox:update:get-last',
+  UPDATE_DOWNLOAD: 'labbox:update:download',
+  UPDATE_CANCEL_DOWNLOAD: 'labbox:update:cancel-download',
+  UPDATE_OPEN_DOWNLOADED: 'labbox:update:open-downloaded',
+  UPDATE_OPEN_REPO: 'labbox:update:open-repo',
+  UPDATE_ON_AVAILABLE: 'labbox:update:on-available',
+  UPDATE_ON_PROGRESS: 'labbox:update:on-progress',
 
   UI_NAVIGATE_TASK: 'labbox:ui:navigate-task'
 } as const;
@@ -91,6 +103,15 @@ export interface LabBoxApi {
   pickDirectory: (title?: string) => Promise<string | null>;
   pickFiles: (title?: string) => Promise<string[]>;
   readClipboardFiles: () => Promise<string[]>;
+
+  checkForUpdates: () => Promise<UpdateCheckResult>;
+  getLastUpdateResult: () => Promise<UpdateCheckResult | null>;
+  downloadUpdate: (asset: UpdateReleaseAsset) => Promise<UpdateDownloadProgress>;
+  cancelUpdateDownload: () => Promise<void>;
+  openDownloadedUpdate: (savedPath: string, revealOnly?: boolean) => Promise<void>;
+  openUpdateUrl: (url?: string) => Promise<void>;
+  onUpdateAvailable: (callback: (result: UpdateCheckResult) => void) => () => void;
+  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
 
   onNavigateTask: (callback: (taskId: string) => void) => () => void;
   getPathForFile: (file: File) => string;

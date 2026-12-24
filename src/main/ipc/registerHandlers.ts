@@ -6,6 +6,7 @@ import {
   type AttachFilesInput,
   type EditableFileCategory,
   type ImportTaskInput,
+  type UpdateReleaseAsset,
   type UpdateTaskInput
 } from '@shared/index';
 import type { IPlatformAdapter } from '../platform';
@@ -13,17 +14,19 @@ import type { DatabaseService } from '../modules/database/DatabaseService';
 import { readClipboardFilePaths } from '../modules/launcher/clipboardFiles';
 import type { WeChatSnifferService } from '../modules/sniffer/WeChatSnifferService';
 import type { TaskApplicationService } from '../modules/tasks/TaskApplicationService';
+import type { UpdateService } from '../modules/updater/UpdateService';
 
 export interface HandlerDeps {
   platform: IPlatformAdapter;
   db: DatabaseService;
   tasks: TaskApplicationService;
   sniffer: WeChatSnifferService;
+  updater: UpdateService;
   getMainWindow: () => BrowserWindow | null;
 }
 
 export function registerIpcHandlers(deps: HandlerDeps): void {
-  const { platform, db, tasks, sniffer, getMainWindow } = deps;
+  const { platform, db, tasks, sniffer, updater, getMainWindow } = deps;
 
   ipcMain.handle(IPC_CHANNELS.PLATFORM_INFO, () => ({
     os: platform.os,
@@ -141,4 +144,25 @@ export function registerIpcHandlers(deps: HandlerDeps): void {
   });
 
   ipcMain.handle(IPC_CHANNELS.CLIPBOARD_READ_FILES, () => readClipboardFilePaths());
+
+  // Built-in GitHub Releases Update Channel
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, () => updater.checkForUpdates());
+  ipcMain.handle(IPC_CHANNELS.UPDATE_GET_LAST, () => updater.getLastResult());
+  ipcMain.handle(IPC_CHANNELS.UPDATE_DOWNLOAD, (_e, asset: UpdateReleaseAsset) =>
+    updater.downloadUpdate(asset, (progress) => {
+      const win = getMainWindow();
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.UPDATE_ON_PROGRESS, progress);
+      }
+    })
+  );
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CANCEL_DOWNLOAD, () => {
+    updater.cancelDownload();
+  });
+  ipcMain.handle(
+    IPC_CHANNELS.UPDATE_OPEN_DOWNLOADED,
+    (_e, savedPath: string, revealOnly?: boolean) =>
+      updater.openDownloadedUpdate(savedPath, revealOnly)
+  );
+  ipcMain.handle(IPC_CHANNELS.UPDATE_OPEN_REPO, (_e, url?: string) => updater.openUpdateUrl(url));
 }

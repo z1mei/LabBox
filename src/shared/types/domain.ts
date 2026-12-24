@@ -85,6 +85,7 @@ export interface AppSettings {
   reminderHoursBefore: number[];
   onboardingCompleted: boolean;
   minimizeToTray: boolean;
+  autoCheckUpdates: boolean;
 }
 
 export interface ImportTaskInput {
@@ -127,4 +128,35 @@ export interface StartWorkResult {
   openedFile: ManagedFileRecord;
   createdNewFile: boolean;
   warningMessage?: string;
+}
+
+export interface UpdateReleaseAsset {
+  name: string;
+  sizeBytes: number;
+  downloadUrl: string;
+}
+
+export type UpdateCheckStatus = 'idle' | 'up_to_date' | 'update_available' | 'error';
+
+export interface UpdateCheckResult {
+  status: UpdateCheckStatus;
+  currentVersion: string;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseUrl: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  matchedAsset?: UpdateReleaseAsset | null;
+  checkedAt: string;
+  errorMessage?: string;
+}
+
+export interface UpdateDownloadProgress {
+  status: 'downloading' | 'completed' | 'cancelled' | 'error';
+  assetName: string;
+  receivedBytes: number;
+  totalBytes: number;
+  percent: number;
+  savedPath?: string;
+  errorMessage?: string;
 }

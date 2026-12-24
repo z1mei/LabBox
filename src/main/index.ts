@@ -8,6 +8,7 @@ import { SystemIntegrationService } from './modules/launcher/SystemIntegrationSe
 import { WeChatSnifferService } from './modules/sniffer/WeChatSnifferService';
 import { StorageService } from './modules/storage/StorageService';
 import { TaskApplicationService } from './modules/tasks/TaskApplicationService';
+import { UpdateService } from './modules/updater/UpdateService';
 import { createPlatformAdapter } from './platform';
 
 let mainWindow: BrowserWindow | null = null;
@@ -15,6 +16,7 @@ let isQuitting = false;
 let dbService: DatabaseService | null = null;
 let snifferService: WeChatSnifferService | null = null;
 let systemService: SystemIntegrationService | null = null;
+let updateService: UpdateService | null = null;
 
 const platformAdapter = createPlatformAdapter();
 
@@ -121,17 +123,25 @@ async function bootstrap(): Promise<void> {
 
   const taskAppService = new TaskApplicationService(dbService, storageService, systemService);
 
+  updateService = new UpdateService(dbService, platformAdapter.os, process.arch, (result) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.UPDATE_ON_AVAILABLE, result);
+    }
+  });
+
   registerIpcHandlers({
     platform: platformAdapter,
     db: dbService,
     tasks: taskAppService,
     sniffer: snifferService,
+    updater: updateService,
     getMainWindow: () => mainWindow
   });
 
   createWindow();
   systemService.initTray();
   systemService.startReminderScheduler();
+  updateService.scheduleStartupCheck();
   await snifferService.startOrReload();
   if (dbService.getSettings().wechatConfirmed) {
     snifferService.scanRecentFilesNow();
@@ -154,6 +164,7 @@ if (!gotLock) {
 
   app.on('before-quit', async () => {
     isQuitting = true;
+    updateService?.destroy();
     await snifferService?.stop();
     systemService?.destroy();
     dbService?.close();

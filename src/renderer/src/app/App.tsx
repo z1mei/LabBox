@@ -15,7 +15,10 @@ import type {
   PlatformInfo,
   SnifferEventItem,
   TaskStatus,
-  TaskWithFiles
+  TaskWithFiles,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateReleaseAsset
 } from '@shared/index';
 import { CoursesDirectoryView } from '../features/courses/CoursesDirectoryView';
 import { LabBoxLogo } from '../design-system/LabBoxLogo';
@@ -44,6 +47,10 @@ export function App() {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [snackbarText, setSnackbarText] = useState<string | null>(null);
 
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<UpdateDownloadProgress | null>(null);
+
   const showToast = useCallback((text: string) => {
     setSnackbarText(text);
   }, []);
@@ -55,16 +62,18 @@ export function App() {
   }, [snackbarText]);
 
   const reloadAll = useCallback(async () => {
-    const [pInfo, appSettings, taskList, pending] = await Promise.all([
+    const [pInfo, appSettings, taskList, pending, lastUpdate] = await Promise.all([
       window.labbox.getPlatformInfo(),
       window.labbox.getSettings(),
       window.labbox.listTasks(),
-      window.labbox.listPendingSnifferEvents()
+      window.labbox.listPendingSnifferEvents(),
+      window.labbox.getLastUpdateResult()
     ]);
     setPlatformInfo(pInfo);
     setSettings(appSettings);
     setTasks(taskList);
     setSnifferEvents(pending);
+    if (lastUpdate) setUpdateResult(lastUpdate);
     setSemesterFilter((prev) => prev || appSettings.currentSemester);
   }, []);
 
@@ -82,9 +91,27 @@ export function App() {
       setActiveTab('tasks');
     });
 
+    const unsubUpdateAvailable = window.labbox.onUpdateAvailable((result) => {
+      setUpdateResult(result);
+      if (result.status === 'update_available' && result.latestVersion) {
+        showToast(`发现 LabBox 新版本 v${result.latestVersion}，可在设置中查看更新`);
+      }
+    });
+
+    const unsubUpdateProgress = window.labbox.onUpdateDownloadProgress((progress) => {
+      setDownloadProgress(progress);
+      if (progress.status === 'completed') {
+        showToast(`安装包下载完成：${progress.assetName}`);
+      } else if (progress.status === 'error') {
+        showToast(progress.errorMessage || '下载安装包失败');
+      }
+    });
+
     return () => {
       unsubSniffer();
       unsubNav();
+      unsubUpdateAvailable();
+      unsubUpdateProgress();
     };
   }, [reloadAll, showToast]);
 
@@ -233,6 +260,48 @@ export function App() {
     showToast('设置已保存');
   };
 
+  const handleCheckUpdates = async () => {
+    setCheckingUpdate(true);
+    try {
+      const result = await window.labbox.checkForUpdates();
+      setUpdateResult(result);
+      if (result.status === 'update_available' && result.latestVersion) {
+        setDownloadProgress(null);
+        showToast(`发现新版本 v${result.latestVersion}`);
+      } else if (result.status === 'up_to_date') {
+        showToast('当前已是最新版本');
+      } else if (result.status === 'error') {
+        showToast(result.errorMessage || '检查更新失败');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleDownloadUpdate = async (asset: UpdateReleaseAsset) => {
+    await window.labbox.downloadUpdate(asset);
+  };
+
+  const handleCancelUpdateDownload = async () => {
+    await window.labbox.cancelUpdateDownload();
+  };
+
+  const handleOpenDownloadedUpdate = async (savedPath: string, revealOnly?: boolean) => {
+    try {
+      await window.labbox.openDownloadedUpdate(savedPath, revealOnly);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '打开安装包失败');
+    }
+  };
+
+  const handleOpenUpdateUrl = async (url?: string) => {
+    try {
+      await window.labbox.openUpdateUrl(url);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '打开 GitHub 页面失败');
+    }
+  };
+
   // Global window Drag & Drop handler
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -351,6 +420,9 @@ export function App() {
         >
           <div className="rail-nav-pill">
             <Settings size={20} />
+            {updateResult?.status === 'update_available' && (
+              <span className="rail-badge">新</span>
+            )}
           </div>
           <span className="rail-nav-label">设置</span>
         </button>
@@ -428,6 +500,7 @@ export function App() {
                 <SnifferInboxView
                   events={snifferEvents}
                   tasks={tasks}
+                  availableCourses={courseOptions}
                   settings={settings}
                   onScanNow={handleScanNow}
                   onAccept={handleAcceptSniffer}
@@ -441,7 +514,15 @@ export function App() {
                 <SettingsView
                   settings={settings}
                   platformInfo={platformInfo}
+                  updateResult={updateResult}
+                  checkingUpdate={checkingUpdate}
+                  downloadProgress={downloadProgress}
                   onUpdateSettings={handleUpdateSettings}
+                  onCheckUpdates={handleCheckUpdates}
+                  onDownloadUpdate={handleDownloadUpdate}
+                  onCancelUpdateDownload={handleCancelUpdateDownload}
+                  onOpenDownloadedUpdate={handleOpenDownloadedUpdate}
+                  onOpenUpdateUrl={handleOpenUpdateUrl}
                 />
               )}
             </div>
